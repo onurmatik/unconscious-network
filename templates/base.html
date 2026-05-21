@@ -1,0 +1,163 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Unconscious Network Atlas{% endblock %}</title>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Switzer', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+            serif: ['Gambetta', 'ui-serif', 'Georgia', 'serif']
+          },
+          colors: {
+            ink: '#1C1917',
+            paper: '#FBFBF9',
+            moss: '#2DD4BF',
+            coral: '#FB7185',
+            cobalt: '#818CF8',
+            gold: '#FCD34D'
+          }
+        }
+      }
+    }
+  </script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+  <script defer src="{% static 'maps/graph.js' %}"></script>
+  <style>
+    @import url('https://api.fontshare.com/v2/css?f[]=switzer@300,400,500,600,700&f[]=gambetta@400,401,500,501,600,601&display=swap');
+
+    :root {
+      --bg-base: #FBFBF9;
+      --surface: #FFFFFF;
+      --text-primary: #1C1917;
+      --text-secondary: #57534E;
+      --border: #E7E5E4;
+      --cluster-indigo-bg: #EEF2FF;
+      --cluster-indigo-border: #818CF8;
+      --cluster-indigo-text: #3730A3;
+      --cluster-rose-bg: #FFF1F2;
+      --cluster-rose-border: #FB7185;
+      --cluster-rose-text: #9F1239;
+      --cluster-teal-bg: #F0FDFA;
+      --cluster-teal-border: #2DD4BF;
+      --cluster-teal-text: #115E59;
+      --cluster-amber-bg: #FFFBEB;
+      --cluster-amber-border: #FCD34D;
+      --cluster-amber-text: #92400E;
+    }
+
+    body {
+      background: var(--bg-base);
+      color: var(--text-primary);
+      font-family: 'Switzer', ui-sans-serif, system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    h1, h2, h3, h4, .font-serif {
+      font-family: 'Gambetta', ui-serif, Georgia, serif;
+    }
+
+    .atlas-band { border-top: 1px solid var(--border); }
+    .bg-grid {
+      background-size: 40px 40px;
+      background-image:
+        linear-gradient(to right, rgba(0, 0, 0, .025) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(0, 0, 0, .025) 1px, transparent 1px);
+    }
+    .graph-shell { min-height: min(68vh, 720px); }
+    .detail-graph-shell { min-height: 620px; }
+    .graph-label {
+      paint-order: stroke;
+      stroke: rgba(255, 255, 255, .88);
+      stroke-width: 5px;
+      stroke-linejoin: round;
+    }
+    .lucide { width: 1.05rem; height: 1.05rem; stroke-width: 1.9; }
+    input, textarea { color: var(--text-primary); }
+    ::-webkit-scrollbar { width: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #D6D3D1; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #A8A29E; }
+  </style>
+  {% block extra_head %}{% endblock %}
+</head>
+<body class="min-h-screen antialiased">
+  <header class="sticky top-0 z-50 h-16 border-b border-stone-200 bg-[#FBFBF9]/80 px-4 backdrop-blur-md sm:px-6">
+    <div class="mx-auto flex h-full w-full max-w-[1440px] items-center justify-between gap-4">
+      <a href="{% url 'maps:index' %}" class="flex items-center gap-2 text-stone-900 transition-opacity hover:opacity-80">
+        <span class="grid h-8 w-8 place-items-center rounded-lg border border-stone-200 bg-white text-stone-700">
+          <i data-lucide="network"></i>
+        </span>
+        <span class="font-serif text-lg font-medium italic tracking-tight sm:text-xl">unconscious.network</span>
+      </a>
+
+      <nav class="hidden items-center gap-8 md:flex">
+        <a class="text-sm font-medium text-stone-600 transition-colors hover:text-stone-900" href="{% url 'maps:index' %}#recent-explorations">Browse Atlas</a>
+        <a class="text-sm font-medium text-stone-600 transition-colors hover:text-stone-900" href="{% url 'maps:new' %}">Create Map</a>
+        <a class="text-sm font-medium text-stone-600 transition-colors hover:text-stone-900" href="{% url 'maps:index' %}#create-map">About</a>
+      </nav>
+
+      <div class="flex items-center gap-3">
+        <a class="grid h-9 w-9 place-items-center rounded-lg text-stone-500 transition-colors hover:bg-white hover:text-stone-900" href="{% url 'maps:index' %}#recent-explorations" aria-label="Browse atlas">
+          <i data-lucide="search"></i>
+        </a>
+        {% if request.user.is_authenticated %}
+          <a class="grid h-9 w-9 place-items-center rounded-full border border-stone-300 bg-stone-200 text-sm font-semibold uppercase text-stone-700 transition-all hover:ring-2 hover:ring-stone-400 hover:ring-offset-1" href="{% url 'maps:new' %}" aria-label="Account">
+            {{ request.user.username|slice:":1" }}
+          </a>
+          <form class="hidden sm:block" method="post" action="{% url 'logout' %}">
+            {% csrf_token %}
+            <button class="rounded-lg border border-transparent px-3 py-2 text-sm font-medium text-stone-600 transition-colors hover:border-stone-200 hover:bg-white hover:text-stone-900" type="submit">Log out</button>
+          </form>
+        {% else %}
+          <a class="hidden rounded-lg border border-transparent px-3 py-2 text-sm font-medium text-stone-600 transition-colors hover:border-stone-200 hover:bg-white hover:text-stone-900 sm:inline-flex" href="{% url 'login' %}">Log in</a>
+          <a class="inline-flex whitespace-nowrap rounded-lg border border-stone-200 bg-white px-2.5 py-2 text-sm font-medium text-stone-900 shadow-sm transition-colors hover:border-stone-300 hover:bg-stone-50 sm:px-3" href="{% url 'users:signup' %}">Sign up</a>
+        {% endif %}
+      </div>
+    </div>
+  </header>
+
+  {% if messages %}
+    <div class="mx-auto max-w-[1440px] px-6 pt-4">
+      {% for message in messages %}
+        <div class="mb-3 rounded-lg border {% if message.tags == 'error' %}border-rose-300 bg-rose-50{% else %}border-teal-200 bg-teal-50{% endif %} px-4 py-3 text-sm text-stone-700">
+          {{ message }}
+        </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="mt-16 border-t border-stone-200 bg-white px-6 py-8">
+    <div class="mx-auto flex max-w-[1440px] flex-col items-center justify-between gap-4 md:flex-row">
+      <div class="flex items-center gap-2 text-stone-500">
+        <i data-lucide="network" class="h-5 w-5"></i>
+        <span class="font-serif text-lg italic">unconscious.network</span>
+      </div>
+      <div class="flex flex-col items-center gap-1 text-center md:items-start md:text-left">
+        <p class="text-sm font-medium text-stone-500">Mapping the semantic geometry of human thought.</p>
+        <p class="text-xs text-stone-400">Public artifacts, editable through private drafts and forks.</p>
+      </div>
+      <div class="flex gap-6 text-sm text-stone-500">
+        <a class="transition-colors hover:text-stone-900" href="{% url 'maps:index' %}#recent-explorations">Atlas</a>
+        <a class="transition-colors hover:text-stone-900" href="{% url 'maps:new' %}">Create</a>
+        <a class="transition-colors hover:text-stone-900" href="{% url 'maps:index' %}#create-map">About</a>
+      </div>
+    </div>
+  </footer>
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      if (window.lucide) window.lucide.createIcons();
+    });
+  </script>
+</body>
+</html>

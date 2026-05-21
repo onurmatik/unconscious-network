@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+
+{% block title %}Atlas | unconscious.network{% endblock %}
+
+{% block content %}
+  <div class="mx-auto flex w-full max-w-[1440px] flex-col gap-16 px-6 py-8">
+    {% if featured_version %}
+      <section class="flex flex-col gap-4">
+        <div class="flex items-end justify-between">
+          <div>
+            <p class="mb-4 text-[11px] font-semibold uppercase tracking-[0.2em] text-stone-400">Atlas of our collective unconscious</p>
+            <p class="mb-1 text-sm font-medium uppercase tracking-widest text-stone-500">
+              {% if editorial_selection %}Featured Artifact{% else %}Latest Published Artifact{% endif %}
+            </p>
+            <h1 class="text-3xl text-stone-900 md:text-4xl">Map of the Day</h1>
+          </div>
+        </div>
+
+        <div class="group relative flex h-[650px] w-full flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-[0_2px_8px_rgba(0,0,0,0.04)]">
+          <div class="bg-grid relative min-h-0 flex-1 overflow-hidden">
+            {{ featured_version.graph_json|json_script:"featured-graph-data" }}
+            <div id="featured-graph" class="absolute inset-0 z-10" data-network-graph data-graph-source="featured-graph-data" data-graph-legend="featured-legend"></div>
+
+            <div class="absolute left-6 top-6 z-30 hidden rounded-lg border border-stone-200/50 bg-white/80 p-3 shadow-sm backdrop-blur-md sm:block">
+              <p class="mb-2 text-xs font-medium uppercase tracking-wider text-stone-500">Semantic Regions</p>
+              <div id="featured-legend" class="flex flex-col gap-1.5 text-xs text-stone-600"></div>
+            </div>
+
+            <div class="absolute right-6 top-6 z-30 flex flex-col items-end gap-2 opacity-100 transition-opacity duration-500 md:opacity-0 md:group-hover:opacity-100">
+              <button data-fit-graph="featured-graph" class="grid h-8 w-8 place-items-center rounded-lg border border-stone-200/50 bg-white/70 text-stone-500 shadow-sm backdrop-blur transition-all hover:border-stone-200 hover:bg-white hover:text-stone-900" type="button" aria-label="Fit graph">
+                <i data-lucide="maximize"></i>
+              </button>
+              <label class="hidden items-center gap-3 rounded-lg border border-stone-200/50 bg-white/80 px-3 py-2 text-xs text-stone-500 shadow-sm backdrop-blur sm:flex">
+                <span>Similarity</span>
+                <input data-edge-filter="featured-graph" class="h-2 w-28 accent-stone-800" type="range" min="0" max="1" step="0.01" value="{{ featured_version.model_metadata.threshold|default:'0.35' }}">
+              </label>
+            </div>
+          </div>
+
+          <div class="z-20 flex flex-col items-start justify-between gap-4 border-t border-stone-200 bg-white px-6 py-5 sm:flex-row sm:items-center">
+            <div class="flex flex-col gap-1">
+              <h2 class="font-serif text-2xl leading-none text-stone-900">{{ featured_version.title }}</h2>
+              <div class="flex flex-wrap items-center gap-3 text-sm text-stone-500">
+                <span>by <span class="font-medium text-stone-700">@{{ featured_version.owner.profile.public_name|default:featured_version.owner.username }}</span></span>
+                <span class="h-1 w-1 rounded-full bg-stone-300"></span>
+                <span>{{ featured_version.graph_json.meta.node_count }} concepts</span>
+                <span class="h-1 w-1 rounded-full bg-stone-300"></span>
+                <span>{{ featured_version.graph_json.meta.edge_count }} relationships</span>
+                <span class="h-1 w-1 rounded-full bg-stone-300"></span>
+                <span>v{{ featured_version.version_number }}</span>
+              </div>
+            </div>
+
+            <div class="flex w-full items-center gap-3 sm:w-auto">
+              <a class="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-stone-200 bg-white px-5 py-2.5 text-sm font-medium text-stone-700 shadow-sm transition-colors hover:bg-stone-50 sm:flex-none" href="{% url 'maps:version' featured_version.concept_map.public_id featured_version.version_number %}">
+                <i data-lucide="eye"></i>
+                Browse Map
+              </a>
+              {% if request.user.is_authenticated and request.user.id != featured_version.concept_map.owner_id %}
+                <form class="flex-1 sm:flex-none" method="post" action="{% url 'maps:fork' featured_version.concept_map.public_id featured_version.version_number %}">
+                  {% csrf_token %}
+                  <button class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-stone-900 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-stone-800" type="submit">
+                    <i data-lucide="git-fork"></i>
+                    Fork & Edit
+                  </button>
+                </form>
+              {% elif request.user.is_authenticated %}
+                <a class="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-stone-900 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-stone-800 sm:flex-none" href="{% url 'maps:detail' featured_version.concept_map.public_id %}">
+                  <i data-lucide="square-pen"></i>
+                  Open Editor
+                </a>
+              {% else %}
+                <a class="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-stone-900 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-stone-800 sm:flex-none" href="{% url 'login' %}">
+                  <i data-lucide="git-fork"></i>
+                  Log in to Fork
+                </a>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+      </section>
+    {% else %}
+      <section class="flex flex-col gap-4">
+        <div>
+          <p class="mb-4 text-[11px] font-semibold uppercase tracking-[0.2em] text-stone-400">Atlas of our collective unconscious</p>
+          <p class="mb-1 text-sm font-medium uppercase tracking-widest text-stone-500">Featured Artifact</p>
+          <h1 class="text-3xl text-stone-900 md:text-4xl">Create the first public semantic map</h1>
+        </div>
+        <div class="bg-grid grid min-h-[520px] place-items-center overflow-hidden rounded-2xl border border-stone-200 bg-white px-6 text-center shadow-[0_2px_8px_rgba(0,0,0,0.04)]">
+          <div class="max-w-xl">
+            <p class="font-serif text-3xl text-stone-900">The atlas is waiting for its first artifact.</p>
+            <p class="mt-3 text-stone-500">Paste a set of concepts, generate their semantic network, and publish a durable public version.</p>
+            <a class="mt-8 inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 px-5 py-3 text-sm font-medium text-white shadow-sm transition-colors hover:bg-stone-800" href="{% url 'maps:new' %}">
+              <i data-lucide="sparkles"></i>
+              Start a Map
+            </a>
+          </div>
+        </div>
+      </section>
+    {% endif %}
+
+    <section id="recent-explorations" class="flex scroll-mt-24 flex-col gap-6">
+      <div class="flex items-end justify-between border-b border-stone-200 pb-4">
+        <h2 class="font-serif text-2xl text-stone-900">Recent Explorations</h2>
+        <a class="flex items-center gap-1 text-sm font-medium text-stone-500 transition-colors hover:text-stone-900" href="#recent-explorations">
+          View entire atlas
+          <i data-lucide="arrow-right"></i>
+        </a>
+      </div>
+
+      <div class="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4">
+        {% for concept_map in recent_maps %}
+          {% with version=concept_map.latest_published_version %}
+            <a class="group overflow-hidden rounded-xl border border-stone-200 bg-white transition-all hover:border-stone-300 hover:shadow-md" href="{% url 'maps:version' concept_map.public_id version.version_number %}">
+              <div class="relative flex h-32 items-center justify-center overflow-hidden border-b border-stone-100 bg-stone-50">
+                <svg class="h-full w-full opacity-45 transition-opacity group-hover:opacity-75" viewBox="0 0 100 100" role="img" aria-label="">
+                  <line x1="20" y1="30" x2="50" y2="50" stroke="#94A3B8" stroke-width="1"/>
+                  <line x1="50" y1="50" x2="80" y2="40" stroke="#94A3B8" stroke-width="1"/>
+                  <line x1="50" y1="50" x2="40" y2="80" stroke="#94A3B8" stroke-width="1"/>
+                  <line x1="30" y1="70" x2="70" y2="30" stroke="#D6D3D1" stroke-width=".75"/>
+                  <circle cx="20" cy="30" r="4" fill="#818CF8"/>
+                  <circle cx="50" cy="50" r="6" fill="#57534E"/>
+                  <circle cx="80" cy="40" r="3" fill="#2DD4BF"/>
+                  <circle cx="40" cy="80" r="4" fill="#FB7185"/>
+                  <circle cx="70" cy="30" r="2.5" fill="#FCD34D"/>
+                </svg>
+              </div>
+              <div class="flex flex-col gap-1 p-4">
+                <h3 class="truncate font-medium text-stone-900">{{ version.title }}</h3>
+                <div class="flex items-center justify-between text-xs text-stone-500">
+                  <span>@{{ concept_map.owner.profile.public_name|default:concept_map.owner.username }}</span>
+                  <span>{{ version.graph_json.meta.node_count }} nodes</span>
+                </div>
+              </div>
+            </a>
+          {% endwith %}
+        {% empty %}
+          <div class="rounded-xl border border-stone-200 bg-white p-6 text-sm text-stone-500 md:col-span-2 lg:col-span-4">No published maps yet.</div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section id="create-map" class="relative flex scroll-mt-24 flex-col items-center justify-between gap-8 overflow-hidden rounded-2xl bg-stone-900 p-8 text-white md:flex-row md:p-12">
+      <div class="relative z-10 max-w-xl">
+        <h2 class="font-serif mb-3 text-3xl">Map your own concepts</h2>
+        <p class="text-lg text-stone-300">
+          Input a set of words, phrases, or raw text. AI analyzes semantic relationships and generates a new territory for the collective atlas.
+        </p>
+      </div>
+      <div class="relative z-10 flex w-full flex-col items-center gap-2 md:w-auto md:items-end">
+        <a class="flex w-full items-center justify-center gap-2 rounded-xl bg-white px-8 py-4 text-lg font-medium text-stone-900 shadow-lg transition-colors hover:bg-stone-100 md:w-auto" href="{% url 'maps:new' %}">
+          <i data-lucide="sparkles"></i>
+          Create New Map
+        </a>
+        <span class="text-sm text-stone-400">Opens in map editor</span>
+      </div>
+    </section>
+  </div>
+{% endblock %}

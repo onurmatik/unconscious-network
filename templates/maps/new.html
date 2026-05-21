@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block title %}New Map | unconscious.network{% endblock %}
+
+{% block content %}
+  <section class="mx-auto max-w-4xl px-5 py-10">
+    <p class="mb-2 text-sm font-medium uppercase tracking-[0.18em] text-moss">Private Draft</p>
+    <h1 class="text-4xl font-semibold tracking-normal">Generate a semantic network</h1>
+    <p class="mt-3 max-w-2xl text-ink/70">Enter concepts separated by new lines or commas. Publish only when the generated graph is ready to become public.</p>
+
+    <form method="post" class="mt-8 space-y-6">
+      {% csrf_token %}
+      <div>
+        <label class="mb-2 block text-sm font-medium" for="title">Title</label>
+        <input id="title" name="title" value="{{ title }}" class="w-full rounded border border-ink/15 bg-white px-4 py-3 outline-none focus:border-moss" maxlength="180" placeholder="Dream symbols and urban memory">
+      </div>
+      <div>
+        <label class="mb-2 block text-sm font-medium" for="concepts">Concepts</label>
+        <textarea id="concepts" name="concepts" rows="11" class="w-full rounded border border-ink/15 bg-white px-4 py-3 leading-6 outline-none focus:border-moss" placeholder="memory&#10;city&#10;ritual&#10;shadow">{{ concepts }}</textarea>
+      </div>
+      <label class="flex items-center gap-3 text-sm">
+        <input type="checkbox" name="expand" class="h-5 w-5 rounded accent-moss" {% if expand %}checked{% endif %}>
+        <span>Enable AI expansion</span>
+      </label>
+      <div class="flex flex-wrap gap-3">
+        <button class="inline-flex items-center gap-2 rounded bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-ink/90" type="submit">
+          <i data-lucide="sparkles"></i>
+          Generate Draft
+        </button>
+        <a class="rounded border border-ink/15 bg-white px-4 py-2 text-sm font-medium hover:border-ink/35" href="{% url 'maps:index' %}">Cancel</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

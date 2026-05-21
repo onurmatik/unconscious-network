@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block title %}Sign up | unconscious.network{% endblock %}
+
+{% block content %}
+  <section class="mx-auto max-w-md px-5 py-12">
+    <p class="mb-2 text-sm font-medium uppercase tracking-[0.18em] text-moss">Account</p>
+    <h1 class="text-4xl font-semibold tracking-normal">Create an account</h1>
+    <form method="post" class="mt-8 space-y-5">
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+      {% for field in form %}
+        <div>
+          <label class="mb-2 block text-sm font-medium" for="{{ field.id_for_label }}">{{ field.label }}</label>
+          <input id="{{ field.id_for_label }}" name="{{ field.html_name }}" type="{% if 'password' in field.name %}password{% elif field.name == 'email' %}email{% else %}text{% endif %}" class="w-full rounded border border-ink/15 bg-white px-4 py-3 outline-none focus:border-moss" {% if field.field.required %}required{% endif %}>
+          {% if field.help_text %}<p class="mt-2 text-xs text-ink/55">{{ field.help_text }}</p>{% endif %}
+          {% for error in field.errors %}<p class="mt-2 text-sm text-coral">{{ error }}</p>{% endfor %}
+        </div>
+      {% endfor %}
+      <button class="inline-flex items-center gap-2 rounded bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-ink/90" type="submit">
+        <i data-lucide="user-plus"></i>
+        Sign up
+      </button>
+    </form>
+  </section>
+{% endblock %}
