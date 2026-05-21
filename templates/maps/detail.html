@@ -101,10 +101,20 @@
               <label class="mb-2 block text-sm font-medium" for="concepts">Concepts</label>
               <textarea id="concepts" name="concepts" rows="9" class="w-full rounded border border-ink/15 bg-white px-4 py-3 leading-6 outline-none focus:border-moss">{{ draft_raw_input }}</textarea>
             </div>
-            <label class="flex items-center gap-3 text-sm">
-              <input type="checkbox" name="expand" class="h-5 w-5 rounded accent-moss" {% if draft_expand %}checked{% endif %}>
-              <span>Enable AI expansion</span>
-            </label>
+            <div class="grid gap-4 sm:grid-cols-2">
+              <label class="flex items-center gap-3 text-sm">
+                <input type="checkbox" name="expand" class="h-5 w-5 rounded accent-moss" {% if draft_expand %}checked{% endif %}>
+                <span>Enable AI expansion</span>
+              </label>
+              <div>
+                <label class="mb-2 block text-sm font-medium" for="relationship_mode">Relationship shape</label>
+                <select id="relationship_mode" name="relationship_mode" class="w-full rounded border border-ink/15 bg-white px-3 py-2 text-sm outline-none focus:border-moss">
+                  {% for option in relationship_mode_options %}
+                    <option value="{{ option.value }}" {% if option.value == draft_relationship_mode %}selected{% endif %}>{{ option.label }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+            </div>
             <button class="inline-flex items-center gap-2 rounded bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-ink/90" type="submit">
               <i data-lucide="refresh-cw"></i>
               Regenerate Draft

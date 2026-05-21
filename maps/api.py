@@ -6,6 +6,7 @@ from ninja.errors import HttpError
 
 from .models import ConceptMap, ConceptMapVersion
 from .services import (
+    DEFAULT_RELATIONSHIP_MODE,
     GraphInputError,
     OpenAISetupError,
     create_map_draft,
@@ -13,6 +14,7 @@ from .services import (
     fork_version,
     latest_published_versions,
     map_payload,
+    normalize_relationship_mode,
     publish_map,
     update_map_draft,
     version_payload,
@@ -23,6 +25,7 @@ class MapDraftIn(Schema):
     title: str = ""
     concepts: str
     expand: bool = False
+    relationship_mode: str = DEFAULT_RELATIONSHIP_MODE
 
 
 api = NinjaAPI(title="Unconscious Network Atlas API")
@@ -60,6 +63,7 @@ def create_map(request, payload: MapDraftIn):
             title=payload.title,
             raw_input=payload.concepts,
             expand=payload.expand,
+            relationship_mode=normalize_relationship_mode(payload.relationship_mode),
         )
     except (GraphInputError, OpenAISetupError) as exc:
         _handle_generation_error(exc)
@@ -76,6 +80,7 @@ def update_draft(request, public_id: UUID, payload: MapDraftIn):
             title=payload.title,
             raw_input=payload.concepts,
             expand=payload.expand,
+            relationship_mode=normalize_relationship_mode(payload.relationship_mode),
         )
     except (GraphInputError, OpenAISetupError) as exc:
         _handle_generation_error(exc)

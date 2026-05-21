@@ -39,7 +39,7 @@ class FakeOpenAI:
 
         def create(self, *, model, input):
             data = [
-                SimpleNamespace(index=index, embedding=self.vectors.get(label.casefold(), [0.2, 0.2, 0.2]))
+                SimpleNamespace(index=index, embedding=self.vectors.get(label.split(":")[0].casefold(), [0.2, 0.2, 0.2]))
                 for index, label in enumerate(input)
             ]
             return SimpleNamespace(data=data)
@@ -84,6 +84,47 @@ class GraphServiceTests(TestCase):
         self.assertEqual(labels, ["memory", "dream", "shadow", "myth"])
         self.assertEqual(payload["model_metadata"]["expanded_count"], 2)
         self.assertEqual(payload["graph_json"]["meta"]["node_count"], 4)
+        self.assertEqual(payload["model_metadata"]["relationship_mode"], "clustered")
+
+    def test_generate_graph_uses_expansion_descriptions_for_embedding_context(self):
+        class DescribingOpenAI(FakeOpenAI):
+            class Responses:
+                def create(self, **kwargs):
+                    return SimpleNamespace(
+                        output_text=(
+                            '{"input_concepts":[{"label":"memory","description":"stored recollection"},'
+                            '{"label":"dream","description":"sleep imagery"}],'
+                            '"concepts":[{"label":"myth","description":"traditional symbolic story"},'
+                            '{"label":"ritual","description":"formal repeated ceremony"},'
+                            '{"label":"shadow","description":"hidden aspect"}]}'
+                        )
+                    )
+
+            class Embeddings(FakeOpenAI.Embeddings):
+                def __init__(self):
+                    self.inputs = []
+
+                def create(self, *, model, input):
+                    self.inputs = input
+                    return super().create(model=model, input=input)
+
+        client = DescribingOpenAI()
+        payload = generate_graph_payload("memory\ndream", expand=True, client=client)
+
+        self.assertIn("memory: stored recollection", client.embeddings.inputs)
+        self.assertEqual(payload["node_records"][0]["description"], "stored recollection")
+        self.assertEqual(payload["model_metadata"]["described_count"], 5)
+
+    def test_clustered_relationship_mode_filters_weaker_bridges(self):
+        payload = generate_graph_payload(
+            "cat\ndog\nhorse\nwhale\nshark\nfrog\nsnail",
+            expand=False,
+            relationship_mode="clustered",
+            client=FakeOpenAI(),
+        )
+
+        self.assertEqual(payload["model_metadata"]["threshold"], 0.42)
+        self.assertEqual(payload["model_metadata"]["weight_curve"], "square")
 
 
 class PublishVersioningTests(TestCase):

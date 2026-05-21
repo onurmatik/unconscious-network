@@ -64,6 +64,7 @@
       const edges = baseEdges
         .filter((edge) => edge.similarity >= threshold)
         .map((edge) => ({ ...edge, source: edge.sourceId, target: edge.targetId }));
+      const edgeScores = scoreEdges(edges);
 
       linkLayer.selectAll('*').remove();
       nodeLayer.selectAll('*').remove();
@@ -120,8 +121,10 @@
       const spreadY = compact ? 0.23 : 0.30;
 
       simulation = d3.forceSimulation(nodes)
-        .force('link', d3.forceLink(edges).id((node) => node.id).distance((edge) => (compact ? 92 : 122) - edge.weight * 32).strength(0.31))
-        .force('charge', d3.forceManyBody().strength(compact ? -210 : -380))
+        .force('link', d3.forceLink(edges).id((node) => node.id)
+          .distance((edge) => linkDistance(edgeScores.get(edge), compact))
+          .strength((edge) => 0.07 + edgeScore(edgeScores.get(edge)) * 0.34))
+        .force('charge', d3.forceManyBody().strength(compact ? -260 : -470))
         .force('center', d3.forceCenter(width / 2, height / 2))
         .force('x', d3.forceX((node) => width / 2 + Number(node.x || 0) * width * spreadX).strength(0.08))
         .force('y', d3.forceY((node) => height / 2 + Number(node.y || 0) * height * spreadY).strength(0.08))
@@ -150,8 +153,10 @@
     function showNodeDetail(node) {
       if (!detailPanel) return;
       const source = node.source === 'ai_expanded' ? 'AI expanded' : 'User provided';
+      const description = node.description ? `<div class="mt-2 leading-5 text-stone-600">${escapeHtml(node.description)}</div>` : '';
       detailPanel.innerHTML = `
         <div class="font-semibold text-stone-900">${escapeHtml(node.label)}</div>
+        ${description}
         <div class="mt-2 text-stone-500">Source: ${source}</div>
         <div class="mt-1 text-stone-500">Cluster: ${Number(node.cluster || 0) + 1}</div>
         <div class="mt-1 text-stone-500">Relationships: ${Number(node.degree || 0)}</div>
@@ -198,6 +203,30 @@
       return clusterColor(source.cluster);
     }
     return '#A8A29E';
+  }
+
+  function scoreEdges(edges) {
+    if (!edges.length) return new Map();
+    const similarities = edges.map((edge) => edge.similarity);
+    const min = Math.min(...similarities);
+    const max = Math.max(...similarities);
+    const range = max - min;
+    const scores = new Map();
+    edges.forEach((edge) => {
+      const normalized = range > 0.0001 ? (edge.similarity - min) / range : edge.weight;
+      scores.set(edge, Math.max(0, Math.min(1, normalized)));
+    });
+    return scores;
+  }
+
+  function edgeScore(value) {
+    return Math.max(0, Math.min(1, Number(value || 0)));
+  }
+
+  function linkDistance(score, compact) {
+    const minDistance = compact ? 58 : 72;
+    const maxDistance = compact ? 170 : 235;
+    return minDistance + Math.pow(1 - edgeScore(score), 1.35) * (maxDistance - minDistance);
   }
 
   function renderLegend(container, nodes) {

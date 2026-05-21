@@ -1,7 +1,7 @@
 import json
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from django.conf import settings
@@ -21,8 +21,32 @@ from .models import (
 DEFAULT_TITLE = "Untitled map"
 DEFAULT_THRESHOLD = 0.35
 DEFAULT_TOP_K = 4
+DEFAULT_EXPANSION_MIN = 3
+DEFAULT_EXPANSION_MAX = 8
+DEFAULT_RELATIONSHIP_MODE = "clustered"
 MAX_FINAL_CONCEPTS = 80
 MIN_CONCEPTS = 2
+
+RELATIONSHIP_MODES = {
+    "clustered": {
+        "label": "Clustered",
+        "threshold": 0.42,
+        "top_k": 3,
+        "weight_curve": "square",
+    },
+    "balanced": {
+        "label": "Balanced",
+        "threshold": DEFAULT_THRESHOLD,
+        "top_k": DEFAULT_TOP_K,
+        "weight_curve": "linear",
+    },
+    "broad": {
+        "label": "Broad",
+        "threshold": 0.28,
+        "top_k": 5,
+        "weight_curve": "sqrt",
+    },
+}
 
 
 class GraphInputError(ValueError):
@@ -38,6 +62,13 @@ class ConceptTerm:
     label: str
     normalized_label: str
     source_type: str
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class ExpansionResult:
+    expanded_terms: list[ConceptTerm]
+    descriptions_by_normalized_label: dict[str, str]
 
 
 def normalize_label(value: str) -> str:
@@ -87,6 +118,23 @@ def dedupe_terms(terms: list[ConceptTerm]) -> list[ConceptTerm]:
     return deduped
 
 
+def normalize_relationship_mode(value: str | None) -> str:
+    mode = normalize_label(value or DEFAULT_RELATIONSHIP_MODE)
+    return mode if mode in RELATIONSHIP_MODES else DEFAULT_RELATIONSHIP_MODE
+
+
+def relationship_mode_options() -> list[dict[str, str]]:
+    return [
+        {"value": value, "label": mode_settings["label"]}
+        for value, mode_settings in RELATIONSHIP_MODES.items()
+    ]
+
+
+def relationship_mode_settings(value: str | None) -> dict[str, Any]:
+    mode = normalize_relationship_mode(value)
+    return RELATIONSHIP_MODES[mode]
+
+
 def _openai_client():
     api_key = getattr(settings, "OPENAI_API_KEY", "")
     if not api_key:
@@ -98,40 +146,109 @@ def _openai_client():
 
 
 def expand_concepts(user_terms: list[ConceptTerm], client: Any | None = None) -> list[ConceptTerm]:
+    return expand_concept_context(user_terms, client=client).expanded_terms
+
+
+def expand_concept_context(user_terms: list[ConceptTerm], client: Any | None = None) -> ExpansionResult:
     client = client or _openai_client()
     labels = [term.label for term in user_terms]
+    target_count = min(DEFAULT_EXPANSION_MAX, max(DEFAULT_EXPANSION_MIN, len(user_terms)))
     response = client.responses.create(
         model=getattr(settings, "OPENAI_EXPANSION_MODEL", "gpt-5-mini"),
         instructions=(
-            "Generate 3 to 8 related concepts for a semantic network map. "
-            "Return only JSON with a top-level key named concepts containing an array of concise labels. "
-            "Do not include concepts already present in the input."
+            "Generate semantic context for a network map. "
+            "For each input concept, provide a brief concrete definition that disambiguates the intended common meaning. "
+            f"Then generate exactly {target_count} related concepts that fit the same semantic field but are not already present. "
+            "Use concise labels and short dictionary-style descriptions."
         ),
-        input=json.dumps({"concepts": labels}, ensure_ascii=False),
-        max_output_tokens=300,
+        input=json.dumps({"concepts": labels, "new_concept_count": target_count}, ensure_ascii=False),
+        max_output_tokens=1200,
+        reasoning={"effort": "minimal"},
         store=False,
+        text={
+            "verbosity": "low",
+            "format": {
+                "type": "json_schema",
+                "name": "concept_expansion",
+                "strict": True,
+                "schema": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["input_concepts", "concepts"],
+                    "properties": {
+                        "input_concepts": {
+                            "type": "array",
+                            "items": _concept_schema(),
+                        },
+                        "concepts": {
+                            "type": "array",
+                            "items": _concept_schema(),
+                        },
+                    },
+                },
+            },
+        },
     )
     text = getattr(response, "output_text", "") or ""
-    generated_labels = _parse_expansion_text(text)
+    input_entries, generated_entries = _parse_expansion_payload(text)
+
+    descriptions_by_normalized_label: dict[str, str] = {}
+    for entry in input_entries + generated_entries:
+        label = _entry_label(entry)
+        description = _entry_description(entry)
+        if label and description:
+            descriptions_by_normalized_label[normalize_label(label)] = display_label(description)[:240]
 
     expanded: list[ConceptTerm] = []
-    for label in generated_labels[:8]:
+    existing = {term.normalized_label for term in user_terms}
+    for entry in generated_entries:
+        label = _entry_label(entry)
         label = display_label(label)
         if not label:
             continue
+        normalized_label = normalize_label(label)
+        if normalized_label in existing:
+            continue
+        existing.add(normalized_label)
         expanded.append(
             ConceptTerm(
                 label=label,
-                normalized_label=normalize_label(label),
+                normalized_label=normalized_label,
                 source_type=ConceptNode.SOURCE_AI_EXPANDED,
+                description=descriptions_by_normalized_label.get(normalized_label, ""),
             )
         )
-    return expanded
+        if len(expanded) >= target_count:
+            break
+    return ExpansionResult(expanded, descriptions_by_normalized_label)
 
 
-def _parse_expansion_text(text: str) -> list[str]:
+def _concept_schema() -> dict[str, Any]:
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["label", "description"],
+        "properties": {
+            "label": {"type": "string"},
+            "description": {"type": "string"},
+        },
+    }
+
+
+def _parse_expansion_payload(text: str) -> tuple[list[Any], list[Any]]:
+    payload = _load_expansion_json(text)
+    if isinstance(payload, dict):
+        input_values = payload.get("input_concepts", [])
+        concept_values = payload.get("concepts", [])
+        return _coerce_entry_list(input_values), _coerce_entry_list(concept_values)
+    if isinstance(payload, list):
+        return [], _coerce_entry_list(payload)
+    return [], [{"label": label, "description": ""} for label in _parse_expansion_text(text)]
+
+
+def _load_expansion_json(text: str) -> Any | None:
     if not text:
-        return []
+        return None
 
     candidates = [text.strip()]
     match = re.search(r"(\{.*\}|\[.*\])", text, flags=re.DOTALL)
@@ -143,25 +260,81 @@ def _parse_expansion_text(text: str) -> list[str]:
             payload = json.loads(candidate)
         except json.JSONDecodeError:
             continue
-        if isinstance(payload, dict):
-            values = payload.get("concepts", [])
-        else:
-            values = payload
-        if isinstance(values, list):
-            return [str(value) for value in values if str(value).strip()]
+        return payload
+
+    return None
+
+
+def _coerce_entry_list(values: Any) -> list[Any]:
+    if isinstance(values, list):
+        return [value for value in values if _entry_label(value)]
+    return []
+
+
+def _entry_label(entry: Any) -> str:
+    if isinstance(entry, dict):
+        value = entry.get("label") or entry.get("concept") or entry.get("term") or entry.get("name")
+    else:
+        value = entry
+    return str(value).strip() if value is not None else ""
+
+
+def _entry_description(entry: Any) -> str:
+    if not isinstance(entry, dict):
+        return ""
+    value = entry.get("description") or entry.get("definition") or entry.get("gloss") or ""
+    return str(value).strip()
+
+
+def _parse_expansion_text(text: str) -> list[str]:
+    payload = _load_expansion_json(text)
+    if isinstance(payload, dict):
+        values = payload.get("concepts", [])
+        return [_entry_label(value) for value in _coerce_entry_list(values)]
+    if isinstance(payload, list):
+        return [_entry_label(value) for value in _coerce_entry_list(payload)]
+
+    quoted_values = [
+        value.strip()
+        for value in re.findall(r'"([^"]{2,180})"', text)
+        if value.strip() not in {"concepts", "input_concepts", "label", "description"}
+    ]
+    if quoted_values:
+        return quoted_values
 
     lines = re.split(r"[\n,]+", text)
-    return [re.sub(r"^[\-\d\.\)\s]+", "", line).strip() for line in lines if line.strip()]
+    return [
+        re.sub(r"^[\-\d\.\)\s]+", "", line).strip().strip("\"'[]{}")
+        for line in lines
+        if line.strip()
+    ]
 
 
 def embed_terms(terms: list[ConceptTerm], client: Any | None = None) -> list[list[float]]:
     client = client or _openai_client()
     response = client.embeddings.create(
         model=getattr(settings, "OPENAI_EMBEDDING_MODEL", "text-embedding-3-small"),
-        input=[term.label for term in terms],
+        input=[embedding_input(term) for term in terms],
     )
     ordered = sorted(response.data, key=lambda item: item.index)
     return [list(item.embedding) for item in ordered]
+
+
+def embedding_input(term: ConceptTerm) -> str:
+    if term.description:
+        return f"{term.label}: {term.description}"
+    return term.label
+
+
+def apply_descriptions(
+    terms: list[ConceptTerm],
+    descriptions_by_normalized_label: dict[str, str],
+) -> list[ConceptTerm]:
+    described_terms = []
+    for term in terms:
+        description = descriptions_by_normalized_label.get(term.normalized_label, term.description)
+        described_terms.append(replace(term, description=description))
+    return described_terms
 
 
 def cosine_similarity(a: list[float], b: list[float]) -> float:
@@ -180,14 +353,21 @@ def generate_graph_payload(
     *,
     title: str = "",
     expand: bool = False,
+    relationship_mode: str = DEFAULT_RELATIONSHIP_MODE,
     client: Any | None = None,
 ) -> dict[str, Any]:
     user_terms = parse_concepts(raw_input)
     openai_client = client or _openai_client()
     terms = user_terms
+    mode = normalize_relationship_mode(relationship_mode)
+    mode_settings = relationship_mode_settings(mode)
+    descriptions_by_normalized_label: dict[str, str] = {}
 
     if expand:
-        expanded_terms = expand_concepts(user_terms, client=openai_client)
+        expansion = expand_concept_context(user_terms, client=openai_client)
+        expanded_terms = expansion.expanded_terms
+        descriptions_by_normalized_label = expansion.descriptions_by_normalized_label
+        user_terms = apply_descriptions(user_terms, descriptions_by_normalized_label)
         terms = dedupe_terms(user_terms + expanded_terms)
         if len(terms) > MAX_FINAL_CONCEPTS:
             terms = terms[:MAX_FINAL_CONCEPTS]
@@ -196,19 +376,35 @@ def generate_graph_payload(
     if len(embeddings) != len(terms):
         raise GraphInputError("Embedding response did not match the concept count.")
 
-    edge_records = build_edge_records(embeddings)
+    edge_records = build_edge_records(
+        embeddings,
+        threshold=mode_settings["threshold"],
+        top_k=mode_settings["top_k"],
+        weight_curve=mode_settings["weight_curve"],
+    )
     clusters = assign_clusters(len(terms), edge_records)
     node_records = build_node_records(terms, embeddings, clusters, edge_records)
-    graph_json = build_graph_json(node_records, edge_records)
+    graph_json = build_graph_json(
+        node_records,
+        edge_records,
+        threshold=mode_settings["threshold"],
+        top_k=mode_settings["top_k"],
+    )
 
     model_metadata = {
         "embedding_model": getattr(settings, "OPENAI_EMBEDDING_MODEL", "text-embedding-3-small"),
         "expansion_model": getattr(settings, "OPENAI_EXPANSION_MODEL", "gpt-5-mini") if expand else "",
-        "threshold": DEFAULT_THRESHOLD,
-        "top_k": DEFAULT_TOP_K,
+        "relationship_mode": mode,
+        "relationship_mode_label": mode_settings["label"],
+        "threshold": mode_settings["threshold"],
+        "top_k": mode_settings["top_k"],
+        "weight_curve": mode_settings["weight_curve"],
         "input_count": len(user_terms),
         "expanded_count": max(0, len(terms) - len(user_terms)),
         "final_count": len(terms),
+        "described_count": len(
+            [term for term in terms if descriptions_by_normalized_label.get(term.normalized_label)]
+        ),
     }
     graph_json["meta"].update(model_metadata)
 
@@ -228,6 +424,7 @@ def build_edge_records(
     *,
     threshold: float = DEFAULT_THRESHOLD,
     top_k: int = DEFAULT_TOP_K,
+    weight_curve: str = "linear",
 ) -> list[dict[str, Any]]:
     candidates: dict[int, list[tuple[int, float]]] = {index: [] for index in range(len(embeddings))}
     for source_index in range(len(embeddings)):
@@ -250,7 +447,7 @@ def build_edge_records(
             "source_index": source_index,
             "target_index": target_index,
             "similarity": round(similarity, 6),
-            "weight": round(max(0.0, min(1.0, similarity)), 6),
+            "weight": round(relationship_weight(similarity, weight_curve), 6),
         }
         for (source_index, target_index), similarity in sorted(
             selected.items(),
@@ -258,6 +455,15 @@ def build_edge_records(
             reverse=True,
         )
     ]
+
+
+def relationship_weight(similarity: float, weight_curve: str = "linear") -> float:
+    similarity = max(0.0, min(1.0, similarity))
+    if weight_curve == "square":
+        return similarity * similarity
+    if weight_curve == "sqrt":
+        return math.sqrt(similarity)
+    return similarity
 
 
 def assign_clusters(node_count: int, edge_records: list[dict[str, Any]]) -> list[int]:
@@ -304,12 +510,15 @@ def build_node_records(
             "x": round(math.cos(angle), 6),
             "y": round(math.sin(angle), 6),
         }
+        if term.description:
+            projection["description"] = term.description
         records.append(
             {
                 "index": index,
                 "label": term.label,
                 "normalized_label": term.normalized_label,
                 "source_type": term.source_type,
+                "description": term.description,
                 "embedding_vector": embeddings[index],
                 "projection_metadata": projection,
                 "cluster": clusters[index],
@@ -322,6 +531,9 @@ def build_node_records(
 def build_graph_json(
     node_records: list[dict[str, Any]],
     edge_records: list[dict[str, Any]],
+    *,
+    threshold: float = DEFAULT_THRESHOLD,
+    top_k: int = DEFAULT_TOP_K,
 ) -> dict[str, Any]:
     return {
         "nodes": [
@@ -333,6 +545,7 @@ def build_graph_json(
                 "degree": record["degree"],
                 "x": record["projection_metadata"]["x"],
                 "y": record["projection_metadata"]["y"],
+                "description": record.get("description", ""),
             }
             for record in node_records
         ],
@@ -348,8 +561,8 @@ def build_graph_json(
         "meta": {
             "node_count": len(node_records),
             "edge_count": len(edge_records),
-            "threshold": DEFAULT_THRESHOLD,
-            "top_k": DEFAULT_TOP_K,
+            "threshold": threshold,
+            "top_k": top_k,
         },
     }
 
@@ -360,8 +573,20 @@ def normalize_title(title: str) -> str:
 
 
 @transaction.atomic
-def create_map_draft(owner, *, title: str, raw_input: str, expand: bool = False) -> ConceptMap:
-    draft = generate_graph_payload(raw_input, title=title, expand=expand)
+def create_map_draft(
+    owner,
+    *,
+    title: str,
+    raw_input: str,
+    expand: bool = False,
+    relationship_mode: str = DEFAULT_RELATIONSHIP_MODE,
+) -> ConceptMap:
+    draft = generate_graph_payload(
+        raw_input,
+        title=title,
+        expand=expand,
+        relationship_mode=relationship_mode,
+    )
     return ConceptMap.objects.create(
         owner=owner,
         draft_title=draft["title"],
@@ -382,8 +607,14 @@ def update_map_draft(
     title: str,
     raw_input: str,
     expand: bool = False,
+    relationship_mode: str = DEFAULT_RELATIONSHIP_MODE,
 ) -> ConceptMap:
-    draft = generate_graph_payload(raw_input, title=title, expand=expand)
+    draft = generate_graph_payload(
+        raw_input,
+        title=title,
+        expand=expand,
+        relationship_mode=relationship_mode,
+    )
     concept_map.draft_title = draft["title"]
     concept_map.draft_raw_input = draft["raw_input"]
     concept_map.draft_expand = draft["expand"]
@@ -446,12 +677,19 @@ def _create_version_nodes(version: ConceptMapVersion, node_records: list[dict[st
             normalized_label=record["normalized_label"],
             source_type=record["source_type"],
             embedding_vector=record["embedding_vector"],
-            projection_metadata=record["projection_metadata"],
+            projection_metadata=_node_projection_metadata(record),
             cluster=record["cluster"],
         )
         for record in node_records
     ]
     return {record["index"]: node for record, node in zip(node_records, nodes, strict=True)}
+
+
+def _node_projection_metadata(record: dict[str, Any]) -> dict[str, Any]:
+    projection_metadata = dict(record["projection_metadata"])
+    if record.get("description"):
+        projection_metadata.setdefault("description", record["description"])
+    return projection_metadata
 
 
 def _create_version_edges(version, edge_records, node_by_index):
@@ -479,6 +717,7 @@ def fork_version(version: ConceptMapVersion, owner) -> ConceptMap:
             "source_type": node.source_type,
             "embedding_vector": node.embedding_vector,
             "projection_metadata": node.projection_metadata,
+            "description": node.projection_metadata.get("description", ""),
             "cluster": node.cluster,
             "degree": _node_degree(node),
         }

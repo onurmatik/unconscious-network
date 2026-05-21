@@ -2,3 +2,13 @@ Django==6.0.5
 django-ninja==1.6.2
 openai==2.37.0
 python-dotenv==1.1.0
+
+gunicorn
+requests
+pillow
+django-sesame
+django-widget-tweaks
+django-ses[events]
+
+fabric
+PyJWT[crypto]

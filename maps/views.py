@@ -9,13 +9,16 @@ from django.views.decorators.http import require_POST
 
 from .models import ConceptMap, ConceptMapVersion, MapOfDaySelection
 from .services import (
+    DEFAULT_RELATIONSHIP_MODE,
     GraphInputError,
     OpenAISetupError,
     create_map_draft,
     fork_version,
     latest_published_versions,
     map_of_day_version,
+    normalize_relationship_mode,
     publish_map,
+    relationship_mode_options,
     update_map_draft,
 )
 
@@ -46,17 +49,21 @@ def new_map(request):
         "title": "",
         "concepts": "",
         "expand": False,
+        "relationship_mode": DEFAULT_RELATIONSHIP_MODE,
+        "relationship_mode_options": relationship_mode_options(),
     }
     if request.method == "POST":
         context["title"] = request.POST.get("title", "")
         context["concepts"] = request.POST.get("concepts", "")
         context["expand"] = request.POST.get("expand") == "on"
+        context["relationship_mode"] = normalize_relationship_mode(request.POST.get("relationship_mode"))
         try:
             concept_map = create_map_draft(
                 request.user,
                 title=context["title"],
                 raw_input=context["concepts"],
                 expand=context["expand"],
+                relationship_mode=context["relationship_mode"],
             )
         except (GraphInputError, OpenAISetupError) as exc:
             messages.error(request, str(exc))
@@ -88,6 +95,9 @@ def detail(request, public_id: UUID):
     version = None if showing_draft else concept_map.latest_published_version
     graph_payload = concept_map.draft_graph_json if showing_draft else version.graph_json
     title = concept_map.draft_title if showing_draft else version.title
+    draft_relationship_mode = normalize_relationship_mode(
+        concept_map.draft_model_metadata.get("relationship_mode")
+    )
 
     return render(
         request,
@@ -104,6 +114,8 @@ def detail(request, public_id: UUID):
             "draft_title": concept_map.draft_title,
             "draft_raw_input": concept_map.draft_raw_input,
             "draft_expand": concept_map.draft_expand,
+            "draft_relationship_mode": draft_relationship_mode,
+            "relationship_mode_options": relationship_mode_options(),
         },
     )
 
@@ -122,6 +134,9 @@ def version_detail(request, public_id: UUID, version_number: int):
     )
     concept_map = version.concept_map
     is_owner = request.user.is_authenticated and concept_map.owner_id == request.user.id
+    draft_relationship_mode = normalize_relationship_mode(
+        concept_map.draft_model_metadata.get("relationship_mode")
+    )
     return render(
         request,
         "maps/detail.html",
@@ -137,6 +152,8 @@ def version_detail(request, public_id: UUID, version_number: int):
             "draft_title": concept_map.draft_title,
             "draft_raw_input": concept_map.draft_raw_input,
             "draft_expand": concept_map.draft_expand,
+            "draft_relationship_mode": draft_relationship_mode,
+            "relationship_mode_options": relationship_mode_options(),
             "permalink_view": True,
         },
     )
@@ -152,6 +169,7 @@ def update_draft(request, public_id: UUID):
             title=request.POST.get("title", ""),
             raw_input=request.POST.get("concepts", ""),
             expand=request.POST.get("expand") == "on",
+            relationship_mode=normalize_relationship_mode(request.POST.get("relationship_mode")),
         )
     except (GraphInputError, OpenAISetupError) as exc:
         messages.error(request, str(exc))
