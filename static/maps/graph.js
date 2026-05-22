@@ -1,6 +1,7 @@
 (function () {
   const palette = ['#818CF8', '#2DD4BF', '#FB7185', '#FCD34D', '#A78BFA', '#38BDF8', '#F97316', '#84CC16'];
   const labelPalette = ['Psyche & Perception', 'Social Constructs', 'Somatic Experience', 'Symbolic Memory', 'Language Field', 'Ritual Systems'];
+  const DISTANCE_CONTRAST_EXPONENT = 1.35;
 
   function parseGraphData(sourceId) {
     const source = document.getElementById(sourceId);
@@ -277,13 +278,17 @@
   }
 
   function distanceScore(value) {
-    return Math.max(0, Math.min(1, Number(value || 0)));
+    const score = Math.max(0, Math.min(1, Number(value || 0)));
+    if (score < 0.5) {
+      return 0.5 * Math.pow(score * 2, DISTANCE_CONTRAST_EXPONENT);
+    }
+    return 1 - 0.5 * Math.pow((1 - score) * 2, DISTANCE_CONTRAST_EXPONENT);
   }
 
   function layoutDistance(score, compact) {
     const minDistance = compact ? 54 : 68;
     const maxDistance = compact ? 182 : 265;
-    return minDistance + Math.pow(distanceScore(score), 0.95) * (maxDistance - minDistance);
+    return minDistance + distanceScore(score) * (maxDistance - minDistance);
   }
 
   function layoutStrength(score, nodeCount) {
