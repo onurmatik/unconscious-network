@@ -13,6 +13,12 @@
   }
 
   function renderGraph(container) {
+    if (container.networkGraphCleanup) {
+      container.networkGraphCleanup();
+      container.networkGraphCleanup = null;
+    }
+    container.innerHTML = '';
+
     const data = parseGraphData(container.dataset.graphSource);
     if (!data || !Array.isArray(data.nodes) || data.nodes.length === 0 || !window.d3) {
       container.innerHTML = '<div class="grid h-full min-h-[360px] place-items-center text-sm text-stone-500">No graph data available.</div>';
@@ -20,7 +26,9 @@
     }
 
     const detailPanel = container.dataset.nodeDetail ? document.getElementById(container.dataset.nodeDetail) : null;
+    const nodePopover = container.hasAttribute('data-node-popover') ? createNodePopover(container) : null;
     const baseNodes = data.nodes.map((node) => ({ ...node, id: String(node.id) }));
+    const comparedCount = Math.max(0, baseNodes.length - 1);
     const baseEdges = (data.edges || []).map((edge) => ({
       ...edge,
       sourceId: String(edge.source),
@@ -28,16 +36,23 @@
       similarity: Number(edge.similarity || 0),
       weight: Number(edge.weight || edge.similarity || 0),
     }));
+    const baseDistances = (data.distances || []).map((distance) => ({
+      ...distance,
+      sourceId: String(distance.source),
+      targetId: String(distance.target),
+      similarity: Number(distance.similarity || 0),
+      distance: Number(distance.distance),
+    }));
 
     renderLegend(container, baseNodes);
 
-    const svg = d3.select(container).append('svg').attr('role', 'img').attr('aria-label', 'Semantic network graph');
+    const svg = d3.select(container).append('svg').attr('role', 'img').attr('aria-label', 'Semantic distance map');
     const root = svg.append('g');
-    const linkLayer = root.append('g');
     const nodeLayer = root.append('g');
     const labelLayer = root.append('g');
     const zoom = d3.zoom().scaleExtent([0.35, 3.5]).on('zoom', (event) => root.attr('transform', event.transform));
     svg.call(zoom);
+    svg.on('click', () => hideNodePopover(nodePopover));
 
     let simulation = null;
 
@@ -49,41 +64,24 @@
       };
     }
 
-    function currentThreshold() {
-      const control = document.querySelector(`[data-edge-filter="${container.id}"]`);
-      return control ? Number(control.value) : Number(data.meta?.threshold || 0.35);
-    }
-
     function draw() {
       const { width, height } = dimensions();
       svg.attr('viewBox', `0 0 ${width} ${height}`).attr('width', width).attr('height', height);
       if (simulation) simulation.stop();
 
-      const threshold = currentThreshold();
       const nodes = baseNodes.map((node) => ({ ...node }));
-      const edges = baseEdges
-        .filter((edge) => edge.similarity >= threshold)
-        .map((edge) => ({ ...edge, source: edge.sourceId, target: edge.targetId }));
-      const edgeScores = scoreEdges(edges);
+      const layoutLinks = buildLayoutLinks(baseDistances, baseEdges, nodes);
+      const distanceScores = scoreDistances(layoutLinks);
+      seedNodePositions(nodes, width, height, width < 520);
 
-      linkLayer.selectAll('*').remove();
       nodeLayer.selectAll('*').remove();
       labelLayer.selectAll('*').remove();
-
-      const links = linkLayer
-        .selectAll('line')
-        .data(edges)
-        .join('line')
-        .attr('stroke', (edge) => edgeColor(edge, nodes))
-        .attr('stroke-linecap', 'round')
-        .attr('stroke-opacity', (edge) => 0.12 + edge.weight * 0.42)
-        .attr('stroke-width', (edge) => 1 + edge.weight * 3.5);
 
       const nodeGroups = nodeLayer
         .selectAll('circle')
         .data(nodes)
         .join('circle')
-        .attr('r', (node) => 8 + Math.min(8, Number(node.degree || 0) * 1.4))
+        .attr('r', nodeRadius)
         .attr('fill', (node) => clusterColor(node.cluster))
         .attr('stroke', '#ffffff')
         .attr('stroke-width', 2)
@@ -91,17 +89,14 @@
         .attr('tabindex', 0)
         .attr('cursor', 'pointer')
         .on('mouseenter focus', function () {
-          d3.select(this).transition().duration(160).attr('stroke-width', 3).attr('r', function (node) {
-            return 11 + Math.min(9, Number(node.degree || 0) * 1.5);
-          });
+          d3.select(this).transition().duration(160).attr('stroke-width', 3).attr('r', hoverNodeRadius);
         })
         .on('mouseleave blur', function () {
-          d3.select(this).transition().duration(160).attr('stroke-width', 2).attr('r', function (node) {
-            return 8 + Math.min(8, Number(node.degree || 0) * 1.4);
-          });
+          d3.select(this).transition().duration(160).attr('stroke-width', 2).attr('r', nodeRadius);
         })
         .on('click keydown', function (event, node) {
           if (event.type === 'keydown' && event.key !== 'Enter' && event.key !== ' ') return;
+          event.stopPropagation();
           showNodeDetail(node);
         });
 
@@ -117,49 +112,69 @@
         .text((node) => node.label);
 
       const compact = width < 520;
-      const spreadX = compact ? 0.2 : 0.32;
-      const spreadY = compact ? 0.23 : 0.30;
 
       simulation = d3.forceSimulation(nodes)
-        .force('link', d3.forceLink(edges).id((node) => node.id)
-          .distance((edge) => linkDistance(edgeScores.get(edge), compact))
-          .strength((edge) => 0.07 + edgeScore(edgeScores.get(edge)) * 0.34))
-        .force('charge', d3.forceManyBody().strength(compact ? -260 : -470))
+        .force('link', d3.forceLink(layoutLinks).id((node) => node.id)
+          .distance((link) => layoutDistance(distanceScores.get(link), compact))
+          .strength((link) => layoutStrength(distanceScores.get(link), nodes.length)))
+        .force('charge', d3.forceManyBody().strength(compact ? -140 : -250))
         .force('center', d3.forceCenter(width / 2, height / 2))
-        .force('x', d3.forceX((node) => width / 2 + Number(node.x || 0) * width * spreadX).strength(0.08))
-        .force('y', d3.forceY((node) => height / 2 + Number(node.y || 0) * height * spreadY).strength(0.08))
-        .force('collision', d3.forceCollide().radius((node) => 44 + Math.min(22, Number(node.degree || 0) * 2)))
+        .force('collision', d3.forceCollide().radius((node) => nodeRadius(node) + (compact ? 36 : 42)))
         .alpha(0.9)
-        .on('tick', () => {
-          const boundsPadding = compact ? 74 : 36;
-          nodes.forEach((node) => {
-            node.x = Math.max(boundsPadding, Math.min(width - boundsPadding, node.x));
-            node.y = Math.max(boundsPadding, Math.min(height - boundsPadding, node.y));
-          });
-          links
-            .attr('x1', (edge) => edge.source.x)
-            .attr('y1', (edge) => edge.source.y)
-            .attr('x2', (edge) => edge.target.x)
-            .attr('y2', (edge) => edge.target.y);
-          nodeGroups
-            .attr('cx', (node) => node.x)
-            .attr('cy', (node) => node.y);
-          labels
-            .attr('x', (node) => node.x)
-            .attr('y', (node) => node.y - 16);
-        });
+        .stop();
+
+      const tickCount = Math.min(280, 120 + nodes.length * 3);
+      for (let index = 0; index < tickCount; index += 1) {
+        simulation.tick();
+      }
+      positionGraphElements(nodes, nodeGroups, labels, width, height, compact);
+    }
+
+    function positionGraphElements(nodes, nodeGroups, labels, width, height, compact) {
+      const boundsPadding = compact ? 74 : 36;
+      nodes.forEach((node) => {
+        node.x = Math.max(boundsPadding, Math.min(width - boundsPadding, node.x));
+        node.y = Math.max(boundsPadding, Math.min(height - boundsPadding, node.y));
+      });
+      nodeGroups
+        .attr('cx', (node) => node.x)
+        .attr('cy', (node) => node.y);
+      labels
+        .attr('x', (node) => node.x)
+        .attr('y', (node) => node.y - 16);
     }
 
     function showNodeDetail(node) {
+      if (nodePopover) {
+        const { width, height } = dimensions();
+        const popoverWidth = 224;
+        const popoverHeight = node.description ? 172 : 118;
+        const left = Math.max(12, Math.min(width - popoverWidth - 12, node.x + 18));
+        const top = Math.max(12, Math.min(height - popoverHeight - 12, node.y - 18));
+        nodePopover.style.transform = `translate(${left}px, ${top}px)`;
+        nodePopover.innerHTML = `
+          <p class="mb-1 text-[10px] font-bold uppercase tracking-[0.18em] text-moss">Node Detail</p>
+          <div class="font-serif text-sm font-medium text-stone-900">${escapeHtml(node.label)}</div>
+          ${node.description ? `<p class="mt-1 text-xs leading-5 text-stone-500">${escapeHtml(node.description)}</p>` : ''}
+          <div class="mt-2 space-y-1 border-t border-stone-100 pt-2 text-[11px]">
+            <div class="flex justify-between gap-4">
+              <span class="text-stone-400">Region</span>
+              <span class="text-right text-stone-700">${escapeHtml(clusterLabel(node.cluster))}</span>
+            </div>
+            <div class="flex justify-between gap-4">
+              <span class="text-stone-400">Compared with</span>
+              <span class="text-stone-700">${comparedCount}</span>
+            </div>
+          </div>
+        `;
+        nodePopover.classList.remove('hidden');
+        return;
+      }
       if (!detailPanel) return;
-      const source = node.source === 'ai_expanded' ? 'AI expanded' : 'User provided';
-      const description = node.description ? `<div class="mt-2 leading-5 text-stone-600">${escapeHtml(node.description)}</div>` : '';
       detailPanel.innerHTML = `
         <div class="font-semibold text-stone-900">${escapeHtml(node.label)}</div>
-        ${description}
-        <div class="mt-2 text-stone-500">Source: ${source}</div>
-        <div class="mt-1 text-stone-500">Cluster: ${Number(node.cluster || 0) + 1}</div>
-        <div class="mt-1 text-stone-500">Relationships: ${Number(node.degree || 0)}</div>
+        <div class="mt-2 text-stone-500">Cluster: ${Number(node.cluster || 0) + 1}</div>
+        <div class="mt-1 text-stone-500">Compared with: ${comparedCount} concepts</div>
       `;
     }
 
@@ -174,9 +189,6 @@
 
     draw();
 
-    const filter = document.querySelector(`[data-edge-filter="${container.id}"]`);
-    if (filter) filter.addEventListener('input', draw);
-
     const fitButton = document.querySelector(`[data-fit-graph="${container.id}"]`);
     if (fitButton) {
       fitButton.addEventListener('click', () => {
@@ -187,8 +199,11 @@
     if (window.ResizeObserver) {
       const observer = new ResizeObserver(() => draw());
       observer.observe(container);
+      container.networkGraphCleanup = () => observer.disconnect();
     } else {
-      window.addEventListener('resize', draw);
+      const resizeHandler = () => draw();
+      window.addEventListener('resize', resizeHandler);
+      container.networkGraphCleanup = () => window.removeEventListener('resize', resizeHandler);
     }
   }
 
@@ -196,37 +211,95 @@
     return palette[Math.abs(Number(cluster || 0)) % palette.length];
   }
 
-  function edgeColor(edge, nodes) {
-    const source = nodes.find((node) => node.id === String(edge.sourceId));
-    const target = nodes.find((node) => node.id === String(edge.targetId));
-    if (source && target && source.cluster === target.cluster) {
-      return clusterColor(source.cluster);
-    }
-    return '#A8A29E';
+  function clusterLabel(cluster) {
+    const index = Math.abs(Number(cluster || 0)) % labelPalette.length;
+    return labelPalette[index] || `Cluster ${Number(cluster || 0) + 1}`;
   }
 
-  function scoreEdges(edges) {
-    if (!edges.length) return new Map();
-    const similarities = edges.map((edge) => edge.similarity);
-    const min = Math.min(...similarities);
-    const max = Math.max(...similarities);
+  function createNodePopover(container) {
+    const popover = document.createElement('div');
+    popover.className = 'pointer-events-none absolute left-0 top-0 z-30 hidden w-56 rounded border border-stone-200 bg-white p-3 text-sm text-stone-700 shadow-xl';
+    container.appendChild(popover);
+    return popover;
+  }
+
+  function hideNodePopover(popover) {
+    if (popover) popover.classList.add('hidden');
+  }
+
+  function nodeRadius() {
+    return 9;
+  }
+
+  function hoverNodeRadius(node) {
+    return nodeRadius(node) + 3;
+  }
+
+  function buildLayoutLinks(distances, fallbackEdges, nodes) {
+    const nodeIds = new Set(nodes.map((node) => node.id));
+    const records = distances.length ? distances : fallbackEdges.map((edge) => ({
+      sourceId: edge.sourceId,
+      targetId: edge.targetId,
+      similarity: edge.similarity,
+      distance: 1 - edge.similarity,
+    }));
+
+    return records
+      .filter((record) => nodeIds.has(record.sourceId) && nodeIds.has(record.targetId))
+      .map((record) => ({
+        ...record,
+        source: record.sourceId,
+        target: record.targetId,
+        distance: numericDistance(record),
+      }));
+  }
+
+  function numericDistance(record) {
+    const distance = Number(record.distance);
+    if (Number.isFinite(distance)) return Math.max(0, Math.min(2, distance));
+    const similarity = Number(record.similarity);
+    if (Number.isFinite(similarity)) return Math.max(0, Math.min(2, 1 - similarity));
+    return 1;
+  }
+
+  function scoreDistances(links) {
+    if (!links.length) return new Map();
+    const distances = links.map((link) => numericDistance(link));
+    const min = Math.min(...distances);
+    const max = Math.max(...distances);
     const range = max - min;
     const scores = new Map();
-    edges.forEach((edge) => {
-      const normalized = range > 0.0001 ? (edge.similarity - min) / range : edge.weight;
-      scores.set(edge, Math.max(0, Math.min(1, normalized)));
+    links.forEach((link) => {
+      const normalized = range > 0.0001 ? (numericDistance(link) - min) / range : 0.5;
+      scores.set(link, Math.max(0, Math.min(1, normalized)));
     });
     return scores;
   }
 
-  function edgeScore(value) {
+  function distanceScore(value) {
     return Math.max(0, Math.min(1, Number(value || 0)));
   }
 
-  function linkDistance(score, compact) {
-    const minDistance = compact ? 58 : 72;
-    const maxDistance = compact ? 170 : 235;
-    return minDistance + Math.pow(1 - edgeScore(score), 1.35) * (maxDistance - minDistance);
+  function layoutDistance(score, compact) {
+    const minDistance = compact ? 54 : 68;
+    const maxDistance = compact ? 182 : 265;
+    return minDistance + Math.pow(distanceScore(score), 0.95) * (maxDistance - minDistance);
+  }
+
+  function layoutStrength(score, nodeCount) {
+    const densityScale = Math.min(1, 32 / Math.max(1, nodeCount));
+    return (0.012 + Math.pow(1 - distanceScore(score), 1.2) * 0.052) * densityScale;
+  }
+
+  function seedNodePositions(nodes, width, height, compact) {
+    const radiusX = width * (compact ? 0.24 : 0.32);
+    const radiusY = height * (compact ? 0.20 : 0.28);
+    const count = Math.max(1, nodes.length);
+    nodes.forEach((node, index) => {
+      const angle = (2 * Math.PI * index) / count;
+      node.x = width / 2 + Math.cos(angle) * radiusX;
+      node.y = height / 2 + Math.sin(angle) * radiusY;
+    });
   }
 
   function renderLegend(container, nodes) {
@@ -250,7 +323,18 @@
     `).join('');
   }
 
+  window.NetworkGraph = {
+    render: renderGraph,
+    renderAll() {
+      document.querySelectorAll('[data-network-graph]').forEach(renderGraph);
+    },
+    renderById(id) {
+      const container = document.getElementById(id);
+      if (container) renderGraph(container);
+    },
+  };
+
   window.addEventListener('DOMContentLoaded', () => {
-    document.querySelectorAll('[data-network-graph]').forEach(renderGraph);
+    window.NetworkGraph.renderAll();
   });
 })();

@@ -16,9 +16,13 @@ from .services import (
     latest_published_versions,
     map_payload,
     normalize_relationship_mode,
+    parse_concepts,
     publish_map,
+    remove_map_draft_element,
     update_map_draft,
+    update_map_draft_title,
     update_map_draft_from_seed,
+    update_map_draft_from_terms,
     version_payload,
 )
 
@@ -29,6 +33,15 @@ class MapDraftIn(Schema):
     concepts: str = ""
     expand: bool = False
     relationship_mode: str = DEFAULT_RELATIONSHIP_MODE
+
+
+class DraftItemsIn(Schema):
+    items: str
+    expand: bool = False
+
+
+class DraftTitleIn(Schema):
+    title: str
 
 
 api = NinjaAPI(title="Unconscious Network Atlas API")
@@ -57,6 +70,12 @@ def _handle_generation_error(exc):
     raise exc
 
 
+def _draft_relationship_mode(concept_map: ConceptMap, requested_mode: str | None = None) -> str:
+    return normalize_relationship_mode(
+        requested_mode or concept_map.draft_model_metadata.get("relationship_mode")
+    )
+
+
 @api.post("/maps/")
 def create_map(request, payload: MapDraftIn):
     _require_auth(request)
@@ -73,6 +92,41 @@ def create_map(request, payload: MapDraftIn):
             )
     except (GraphInputError, OpenAISetupError) as exc:
         _handle_generation_error(exc)
+    return draft_payload(concept_map, request.user)
+
+
+@api.patch("/maps/{public_id}/draft/items/")
+def update_draft_items(request, public_id: UUID, payload: DraftItemsIn):
+    _require_auth(request)
+    concept_map = _owned_map_or_403(public_id, request.user)
+    try:
+        concept_map = update_map_draft_from_terms(
+            concept_map,
+            terms=parse_concepts(payload.items),
+            relationship_mode=_draft_relationship_mode(concept_map),
+            expand_with_ai=payload.expand,
+        )
+    except (GraphInputError, OpenAISetupError) as exc:
+        _handle_generation_error(exc)
+    return draft_payload(concept_map, request.user)
+
+
+@api.delete("/maps/{public_id}/draft/items/{element_index}/")
+def delete_draft_item(request, public_id: UUID, element_index: int):
+    _require_auth(request)
+    concept_map = _owned_map_or_403(public_id, request.user)
+    try:
+        concept_map = remove_map_draft_element(concept_map, element_index=element_index)
+    except GraphInputError as exc:
+        raise HttpError(400, str(exc))
+    return draft_payload(concept_map, request.user)
+
+
+@api.patch("/maps/{public_id}/draft/title/")
+def update_draft_title(request, public_id: UUID, payload: DraftTitleIn):
+    _require_auth(request)
+    concept_map = _owned_map_or_403(public_id, request.user)
+    concept_map = update_map_draft_title(concept_map, title=payload.title)
     return draft_payload(concept_map, request.user)
 
 

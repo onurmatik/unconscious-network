@@ -14,13 +14,17 @@ from .services import (
     create_map_draft,
     create_map_draft_from_seed,
     fork_version,
+    graph_json_for_version,
+    graph_json_with_distances,
     latest_published_versions,
     map_of_day_version,
     normalize_relationship_mode,
+    parse_concepts,
     publish_map,
-    relationship_mode_options,
+    remove_map_draft_element,
     terms_from_element_payload,
     update_map_draft,
+    update_map_draft_title,
     update_map_draft_from_terms,
 )
 
@@ -34,11 +38,13 @@ def index(request):
     )
     featured_version = editorial_selection.version if editorial_selection else map_of_day_version(today)
     recent_maps = latest_published_versions(limit=8)
+    featured_graph_payload = graph_json_for_version(featured_version) if featured_version else None
     return render(
         request,
         "maps/index.html",
         {
             "featured_version": featured_version,
+            "featured_graph_payload": featured_graph_payload,
             "editorial_selection": editorial_selection,
             "recent_maps": recent_maps,
         },
@@ -85,11 +91,16 @@ def detail(request, public_id: UUID):
         showing_draft = True
 
     version = None if showing_draft else concept_map.latest_published_version
-    graph_payload = concept_map.draft_graph_json if showing_draft else version.graph_json
-    title = concept_map.draft_title if showing_draft else version.title
-    draft_relationship_mode = normalize_relationship_mode(
-        concept_map.draft_model_metadata.get("relationship_mode")
+    graph_payload = (
+        graph_json_with_distances(
+            concept_map.draft_graph_json,
+            concept_map.draft_node_records,
+            include_descriptions=True,
+        )
+        if showing_draft
+        else graph_json_for_version(version)
     )
+    title = concept_map.draft_title if showing_draft else version.title
 
     return render(
         request,
@@ -106,9 +117,8 @@ def detail(request, public_id: UUID):
             "draft_title": concept_map.draft_title,
             "draft_raw_input": concept_map.draft_raw_input,
             "draft_elements": draft_elements(concept_map),
+            "draft_items_text": draft_items_text(concept_map),
             "draft_expand": concept_map.draft_expand,
-            "draft_relationship_mode": draft_relationship_mode,
-            "relationship_mode_options": relationship_mode_options(),
         },
     )
 
@@ -127,9 +137,6 @@ def version_detail(request, public_id: UUID, version_number: int):
     )
     concept_map = version.concept_map
     is_owner = request.user.is_authenticated and concept_map.owner_id == request.user.id
-    draft_relationship_mode = normalize_relationship_mode(
-        concept_map.draft_model_metadata.get("relationship_mode")
-    )
     return render(
         request,
         "maps/detail.html",
@@ -137,7 +144,7 @@ def version_detail(request, public_id: UUID, version_number: int):
             "concept_map": concept_map,
             "version": version,
             "version_history": concept_map.versions.all(),
-            "graph_payload": version.graph_json,
+            "graph_payload": graph_json_for_version(version),
             "title": version.title,
             "is_owner": is_owner,
             "showing_draft": False,
@@ -145,9 +152,8 @@ def version_detail(request, public_id: UUID, version_number: int):
             "draft_title": concept_map.draft_title,
             "draft_raw_input": concept_map.draft_raw_input,
             "draft_elements": draft_elements(concept_map),
+            "draft_items_text": draft_items_text(concept_map),
             "draft_expand": concept_map.draft_expand,
-            "draft_relationship_mode": draft_relationship_mode,
-            "relationship_mode_options": relationship_mode_options(),
             "permalink_view": True,
         },
     )
@@ -157,18 +163,31 @@ def version_detail(request, public_id: UUID, version_number: int):
 @require_POST
 def update_draft(request, public_id: UUID):
     concept_map = _owned_map(public_id, request.user)
+    action = request.POST.get("draft_action")
     try:
-        if request.POST.get("draft_action") in {"regenerate", "expand"} or request.POST.getlist("element_label"):
-            terms = terms_from_element_payload(
-                request.POST.getlist("element_label"),
-                request.POST.getlist("element_description"),
-                request.POST.getlist("element_source_type"),
-            )
+        if action == "remove_element":
+            try:
+                element_index = int(request.POST.get("element_index", "-1"))
+            except ValueError as exc:
+                raise GraphInputError("Item not found.") from exc
+            remove_map_draft_element(concept_map, element_index=element_index)
+            messages.success(request, "Item removed.")
+            return redirect("maps:detail", public_id=concept_map.public_id)
+        elif action == "rename":
+            update_map_draft_title(concept_map, title=request.POST.get("title", ""))
+        elif action in {"regenerate", "expand"} or request.POST.getlist("element_label"):
+            if "items_text" in request.POST:
+                terms = parse_concepts(request.POST.get("items_text", ""))
+            else:
+                terms = terms_from_element_payload(
+                    request.POST.getlist("element_label"),
+                    source_types=request.POST.getlist("element_source_type"),
+                )
             update_map_draft_from_terms(
                 concept_map,
                 terms=terms,
-                relationship_mode=normalize_relationship_mode(request.POST.get("relationship_mode")),
-                expand_with_ai=request.POST.get("draft_action") == "expand",
+                relationship_mode=_draft_relationship_mode(concept_map, request.POST.get("relationship_mode")),
+                expand_with_ai=action == "expand",
             )
         else:
             update_map_draft(
@@ -176,7 +195,7 @@ def update_draft(request, public_id: UUID):
                 title=request.POST.get("title", ""),
                 raw_input=request.POST.get("concepts", ""),
                 expand=request.POST.get("expand") == "on",
-                relationship_mode=normalize_relationship_mode(request.POST.get("relationship_mode")),
+                relationship_mode=_draft_relationship_mode(concept_map, request.POST.get("relationship_mode")),
             )
     except (GraphInputError, OpenAISetupError) as exc:
         messages.error(request, str(exc))
@@ -211,7 +230,7 @@ def fork(request, public_id: UUID, version_number: int):
         version_number=version_number,
     )
     concept_map = fork_version(version, request.user)
-    messages.success(request, "Fork created as a private draft.")
+    messages.success(request, "Private editable draft created.")
     return redirect("maps:detail", public_id=concept_map.public_id)
 
 
@@ -222,12 +241,21 @@ def _owned_map(public_id, user):
     return concept_map
 
 
+def _draft_relationship_mode(concept_map, requested_mode=None):
+    return normalize_relationship_mode(
+        requested_mode or concept_map.draft_model_metadata.get("relationship_mode")
+    )
+
+
 def draft_elements(concept_map):
     return [
         {
+            "index": index,
             "label": record.get("label", ""),
-            "description": record.get("description", ""),
-            "source_type": record.get("source_type", "user"),
         }
-        for record in concept_map.draft_node_records
+        for index, record in enumerate(concept_map.draft_node_records)
     ]
+
+
+def draft_items_text(concept_map):
+    return "\n".join(record.get("label", "") for record in concept_map.draft_node_records)

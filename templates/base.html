@@ -89,7 +89,7 @@
 </head>
 <body class="min-h-screen antialiased">
   <header class="sticky top-0 z-50 h-16 border-b border-stone-200 bg-[#FBFBF9]/80 px-4 backdrop-blur-md sm:px-6">
-    <div class="mx-auto flex h-full w-full max-w-[1440px] items-center justify-between gap-4">
+    <div class="flex h-full w-full items-center justify-between gap-4">
       <a href="{% url 'maps:index' %}" class="flex items-center gap-2 text-stone-900 transition-opacity hover:opacity-80">
         <span class="grid h-8 w-8 place-items-center rounded-lg border border-stone-200 bg-white text-stone-700">
           <i data-lucide="network"></i>
@@ -124,7 +124,7 @@
   </header>
 
   {% if messages %}
-    <div class="mx-auto max-w-[1440px] px-6 pt-4">
+    <div class="w-full px-6 pt-4">
       {% for message in messages %}
         <div class="mb-3 rounded-lg border {% if message.tags == 'error' %}border-rose-300 bg-rose-50{% else %}border-teal-200 bg-teal-50{% endif %} px-4 py-3 text-sm text-stone-700">
           {{ message }}
@@ -138,14 +138,14 @@
   </main>
 
   <footer class="mt-16 border-t border-stone-200 bg-white px-6 py-8">
-    <div class="mx-auto flex max-w-[1440px] flex-col items-center justify-between gap-4 md:flex-row">
+    <div class="flex w-full flex-col items-center justify-between gap-4 md:flex-row">
       <div class="flex items-center gap-2 text-stone-500">
         <i data-lucide="network" class="h-5 w-5"></i>
         <span class="font-serif text-lg italic">unconscious.network</span>
       </div>
       <div class="flex flex-col items-center gap-1 text-center md:items-start md:text-left">
         <p class="text-sm font-medium text-stone-500">Mapping the semantic geometry of human thought.</p>
-        <p class="text-xs text-stone-400">Public artifacts, editable through private drafts and forks.</p>
+        <p class="text-xs text-stone-400">Public artifacts, editable through private drafts.</p>
       </div>
       <div class="flex gap-6 text-sm text-stone-500">
         <a class="transition-colors hover:text-stone-900" href="{% url 'maps:index' %}#recent-explorations">Atlas</a>

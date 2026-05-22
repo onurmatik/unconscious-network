@@ -3,30 +3,46 @@
 {% block title %}{{ title }} | unconscious.network{% endblock %}
 
 {% block content %}
-  <section class="mx-auto max-w-7xl px-5 py-8">
-    <div class="mb-5 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-      <div>
-        <p class="mb-2 text-sm font-medium uppercase tracking-[0.18em] {% if showing_draft %}text-coral{% else %}text-moss{% endif %}">
-          {% if showing_draft %}Private Draft{% elif permalink_view %}Permanent Version{% else %}Latest Published{% endif %}
-        </p>
-        <h1 class="max-w-4xl text-4xl font-semibold tracking-normal md:text-5xl">{{ title }}</h1>
-        <p class="mt-3 max-w-3xl text-ink/70">
-          {% if showing_draft %}
-            Only you can see this draft. Publish creates the next immutable public version.
-          {% else %}
-            Version {{ version.version_number }} published by {{ concept_map.owner.profile.public_name|default:concept_map.owner.username }}.
-            {% if concept_map.forked_from_version %}Forked from {{ concept_map.forked_from_version.title }} v{{ concept_map.forked_from_version.version_number }}.{% endif %}
-          {% endif %}
-        </p>
-      </div>
-      <div class="flex flex-wrap gap-2">
-        {% if is_owner %}
-          <a class="inline-flex items-center gap-2 rounded border border-ink/15 bg-white px-4 py-2 text-sm font-medium hover:border-ink/35" href="#editor">
-            <i data-lucide="square-pen"></i>
-            Edit Draft
-          </a>
-          {% if concept_map.draft_graph_json and has_unpublished_changes %}
-            <form method="post" action="{% url 'maps:publish' concept_map.public_id %}">
+  {% if is_owner %}
+    <section class="flex h-[calc(100vh-4rem)] w-full flex-col overflow-hidden bg-paper" data-draft-editor data-public-id="{{ concept_map.public_id }}" data-draft-items-url="/api/maps/{{ concept_map.public_id }}/draft/items/" data-draft-title-url="/api/maps/{{ concept_map.public_id }}/draft/title/">
+      <div class="flex shrink-0 flex-col gap-3 border-b border-ink/10 bg-white px-4 py-3 lg:flex-row lg:items-center lg:justify-between lg:px-6">
+        <div class="flex min-w-0 flex-1 flex-col gap-3 md:flex-row md:items-center">
+          <div class="flex shrink-0 flex-wrap items-center gap-2">
+            <span class="rounded border border-coral/20 bg-coral/10 px-2 py-1 text-[10px] font-bold uppercase tracking-[0.16em] text-coral">Draft</span>
+            {% if showing_draft and concept_map.forked_from_version %}
+              <span class="rounded border border-cobalt/20 bg-cobalt/10 px-2 py-1 text-[10px] font-bold uppercase tracking-[0.16em] text-cobalt">Forked draft</span>
+            {% endif %}
+            <span class="{% if not has_unpublished_changes %}hidden {% endif %}rounded border border-gold/30 bg-gold/15 px-2 py-1 text-[10px] font-bold uppercase tracking-[0.16em] text-amber-700" data-unpublished-alert>Unpublished</span>
+            {% if concept_map.latest_published_version %}
+              <a class="inline-flex items-center gap-1.5 rounded border border-ink/10 bg-paper px-2 py-1 text-xs font-medium text-ink/55 hover:border-ink/25 hover:text-ink" href="{% url 'maps:version' concept_map.public_id concept_map.latest_published_version.version_number %}" data-latest-version-badge>
+                <i data-lucide="history"></i>
+                <span data-latest-version-label>Published v{{ concept_map.latest_published_version.version_number }}</span>
+              </a>
+              <span class="hidden rounded border border-ink/10 bg-paper px-2 py-1 text-xs font-medium text-ink/45" data-no-published-badge>No published version</span>
+            {% else %}
+              <a class="hidden items-center gap-1.5 rounded border border-ink/10 bg-paper px-2 py-1 text-xs font-medium text-ink/55 hover:border-ink/25 hover:text-ink" href="#" data-latest-version-badge>
+                <i data-lucide="history"></i>
+                <span data-latest-version-label>Published</span>
+              </a>
+              <span class="rounded border border-ink/10 bg-paper px-2 py-1 text-xs font-medium text-ink/45" data-no-published-badge>No published version</span>
+            {% endif %}
+          </div>
+
+          <form method="post" action="{% url 'maps:update_draft' concept_map.public_id %}" class="group flex min-w-0 flex-1 items-center gap-2" data-title-form>
+            {% csrf_token %}
+            <input type="hidden" name="draft_action" value="rename">
+            <label class="sr-only" for="draft_title_inline">Map title</label>
+            <input id="draft_title_inline" name="title" value="{{ title }}" maxlength="180" autocomplete="off" class="min-w-0 flex-1 rounded border border-transparent bg-transparent px-2 py-1 font-serif text-2xl font-semibold tracking-normal outline-none hover:bg-paper focus:border-moss focus:bg-white md:text-3xl" data-map-title data-title-input>
+            <button class="grid h-8 w-8 shrink-0 place-items-center rounded border border-ink/10 bg-white text-ink/45 opacity-70 hover:border-moss/40 hover:text-moss group-focus-within:opacity-100 disabled:cursor-not-allowed disabled:opacity-35" type="submit" aria-label="Save title" title="Save title" data-title-save>
+              <i data-lucide="check"></i>
+            </button>
+            <span class="sr-only" data-title-status></span>
+          </form>
+        </div>
+
+        <div class="flex shrink-0 flex-wrap items-center gap-2">
+          {% if concept_map.draft_graph_json %}
+            <form method="post" action="{% url 'maps:publish' concept_map.public_id %}" data-publish-form data-api-url="/api/maps/{{ concept_map.public_id }}/publish/" {% if not has_unpublished_changes %}hidden{% endif %}>
               {% csrf_token %}
               <button class="inline-flex items-center gap-2 rounded bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-ink/90" type="submit">
                 <i data-lucide="send"></i>
@@ -34,149 +50,468 @@
               </button>
             </form>
           {% endif %}
-        {% elif version %}
-          {% if request.user.is_authenticated %}
-            <form method="post" action="{% url 'maps:fork' concept_map.public_id version.version_number %}">
-              {% csrf_token %}
-              <button class="inline-flex items-center gap-2 rounded bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-ink/90" type="submit">
-                <i data-lucide="git-fork"></i>
-                Fork & Edit
-              </button>
-            </form>
-          {% else %}
-            <a class="inline-flex items-center gap-2 rounded bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-ink/90" href="{% url 'login' %}">
-              <i data-lucide="log-in"></i>
-              Log in to Fork
-            </a>
-          {% endif %}
-        {% endif %}
-      </div>
-    </div>
-
-    {% if not is_owner %}
-      <div class="mb-4 rounded border border-cobalt/20 bg-cobalt/10 px-4 py-3 text-sm text-ink/75">
-        This is read-only. Editing creates a private fork instead of changing the original map.
-      </div>
-    {% elif has_unpublished_changes %}
-      <div class="mb-4 rounded border border-coral/25 bg-coral/10 px-4 py-3 text-sm text-ink/75">
-        You have unpublished draft changes. Public readers still see the latest published version.
-      </div>
-    {% endif %}
-
-    {% if is_owner %}
-      <div class="mt-6 grid gap-6 lg:grid-cols-[360px_1fr]">
-        <aside id="editor" class="rounded border border-ink/10 bg-white p-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto">
-          <p class="text-sm font-medium uppercase tracking-[0.18em] text-coral">Draft Editor</p>
-          <h2 class="mt-2 text-2xl font-semibold">Elements</h2>
-          <form method="post" action="{% url 'maps:update_draft' concept_map.public_id %}" class="mt-5 space-y-5">
-            {% csrf_token %}
-            <div data-draft-elements class="space-y-3">
-              {% for element in draft_elements %}
-                <div data-element-row class="rounded-lg border border-ink/10 bg-paper p-3">
-                  <div class="mb-2 flex items-start justify-between gap-2">
-                    <label class="sr-only" for="element-label-{{ forloop.counter }}">Element label</label>
-                    <input id="element-label-{{ forloop.counter }}" name="element_label" value="{{ element.label }}" class="min-w-0 flex-1 rounded border border-ink/15 bg-white px-3 py-2 text-sm font-medium outline-none focus:border-moss" maxlength="180" placeholder="Element label">
-                    <button type="button" data-remove-element class="grid h-9 w-9 shrink-0 place-items-center rounded border border-ink/10 bg-white text-ink/55 hover:border-coral/40 hover:text-coral" aria-label="Delete element">
-                      <i data-lucide="trash-2"></i>
-                    </button>
-                  </div>
-                  <label class="sr-only" for="element-description-{{ forloop.counter }}">Element description</label>
-                  <textarea id="element-description-{{ forloop.counter }}" name="element_description" rows="3" class="w-full resize-y rounded border border-ink/15 bg-white px-3 py-2 text-sm leading-5 outline-none focus:border-moss" placeholder="Short description">{{ element.description }}</textarea>
-                  <input type="hidden" name="element_source_type" value="{{ element.source_type }}">
-                  <p class="mt-2 text-xs text-ink/45">{% if element.source_type == "ai_expanded" %}AI expanded{% else %}User provided{% endif %}</p>
-                </div>
-              {% empty %}
-                <div data-element-row class="rounded-lg border border-ink/10 bg-paper p-3">
-                  <div class="mb-2 flex items-start justify-between gap-2">
-                    <label class="sr-only">Element label</label>
-                    <input name="element_label" class="min-w-0 flex-1 rounded border border-ink/15 bg-white px-3 py-2 text-sm font-medium outline-none focus:border-moss" maxlength="180" placeholder="Element label">
-                    <button type="button" data-remove-element class="grid h-9 w-9 shrink-0 place-items-center rounded border border-ink/10 bg-white text-ink/55 hover:border-coral/40 hover:text-coral" aria-label="Delete element">
-                      <i data-lucide="trash-2"></i>
-                    </button>
-                  </div>
-                  <label class="sr-only">Element description</label>
-                  <textarea name="element_description" rows="3" class="w-full resize-y rounded border border-ink/15 bg-white px-3 py-2 text-sm leading-5 outline-none focus:border-moss" placeholder="Short description"></textarea>
-                  <input type="hidden" name="element_source_type" value="user">
-                  <p class="mt-2 text-xs text-ink/45">User provided</p>
-                </div>
-              {% endfor %}
-            </div>
-
-            <div class="flex flex-wrap gap-2">
-              <button type="button" data-add-element class="inline-flex items-center gap-2 rounded border border-ink/15 bg-white px-3 py-2 text-sm font-medium hover:border-ink/35">
-                <i data-lucide="plus"></i>
-                Add
-              </button>
-              <button name="draft_action" value="expand" class="inline-flex items-center gap-2 rounded border border-ink/15 bg-white px-3 py-2 text-sm font-medium hover:border-ink/35" type="submit">
-                <i data-lucide="sparkles"></i>
-                Expand with AI
-              </button>
-            </div>
-
-            <div>
-              <label class="mb-2 block text-sm font-medium" for="relationship_mode">Relationship type</label>
-              <select id="relationship_mode" name="relationship_mode" class="w-full rounded border border-ink/15 bg-white px-3 py-2 text-sm outline-none focus:border-moss">
-                {% for option in relationship_mode_options %}
-                  <option value="{{ option.value }}" {% if option.value == draft_relationship_mode %}selected{% endif %}>{{ option.label }}</option>
-                {% endfor %}
-              </select>
-            </div>
-
-            <button name="draft_action" value="regenerate" class="inline-flex w-full items-center justify-center gap-2 rounded bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-ink/90" type="submit">
-              <i data-lucide="refresh-cw"></i>
-              Regenerate Draft
-            </button>
-          </form>
-        </aside>
-
-        <div class="min-w-0 space-y-6">
-          <div class="detail-graph-shell rounded border border-ink/10 bg-white">
-            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-ink/10 px-4 py-3 text-sm">
-              <div class="flex flex-wrap items-center gap-4 text-ink/70">
-                <span class="inline-flex items-center gap-2"><i data-lucide="share-2"></i>{% if showing_draft %}Private URL{% else %}Shareable map{% endif %}</span>
-                {% if version %}
-                  <a class="underline decoration-ink/25 underline-offset-4 hover:decoration-ink" href="{% url 'maps:version' concept_map.public_id version.version_number %}">Permanent v{{ version.version_number }} URL</a>
-                {% endif %}
-              </div>
-              <div class="flex items-center gap-4">
-                <label class="flex items-center gap-3">
-                  <span class="text-ink/65">Similarity</span>
-                  <input data-edge-filter="detail-graph" class="h-2 w-36 accent-moss" type="range" min="0" max="1" step="0.01" value="{{ graph_payload.meta.threshold|default:'0.35' }}">
-                </label>
-                <button data-fit-graph="detail-graph" class="inline-flex items-center gap-2 rounded border border-ink/15 bg-white px-3 py-2 hover:border-ink/35" type="button">
-                  <i data-lucide="maximize"></i>
-                  Fit
-                </button>
-              </div>
-            </div>
-            {{ graph_payload|json_script:"detail-graph-data" }}
-            <div id="detail-graph" class="min-h-[570px]" data-network-graph data-graph-source="detail-graph-data" data-node-detail="node-detail"></div>
-          </div>
-
-          <div class="grid gap-6 lg:grid-cols-[1fr_300px]">
-            <div>
-              <p class="text-sm font-medium uppercase tracking-[0.18em] text-moss">Node Detail</p>
-              <div id="node-detail" class="mt-3 rounded border border-ink/10 bg-white p-4 text-sm text-ink/70">
-                Select a node to inspect its source and relationship count.
-              </div>
-            </div>
-            <div>
-              <p class="text-sm font-medium uppercase tracking-[0.18em] text-gold">Versions</p>
-              <div class="mt-3 space-y-2">
-                {% for item in version_history %}
-                  <a class="flex items-center justify-between rounded border border-ink/10 bg-white px-3 py-2 text-sm hover:border-ink/30" href="{% url 'maps:version' concept_map.public_id item.version_number %}">
-                    <span>Version {{ item.version_number }}</span>
-                    <span class="text-ink/55">{{ item.published_at|date:"M j, Y" }}</span>
-                  </a>
-                {% empty %}
-                  <p class="text-sm text-ink/65">No published versions yet.</p>
-                {% endfor %}
-              </div>
-            </div>
-          </div>
         </div>
       </div>
-    {% else %}
+
+      <div class="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+        <aside id="editor" class="flex min-h-[260px] w-full shrink-0 flex-col border-b border-ink/10 bg-white lg:min-h-0 lg:w-80 lg:border-b-0 lg:border-r">
+          <div class="flex shrink-0 items-center justify-between gap-3 border-b border-ink/10 px-4 py-3">
+            <p class="text-xs font-bold uppercase tracking-[0.18em] text-coral">Draft Items</p>
+            <span class="rounded-full border border-ink/10 bg-paper px-2.5 py-1 text-xs font-medium text-ink/55" data-item-count>{{ draft_elements|length }} total</span>
+          </div>
+
+          <div class="min-h-0 flex-1 divide-y divide-ink/10 overflow-y-auto px-4" data-item-list>
+            {% for element in draft_elements %}
+              <div class="flex items-center gap-2 py-2.5">
+                <span class="min-w-0 flex-1 truncate text-sm font-medium text-ink/80" title="{{ element.label }}">{{ element.label }}</span>
+                <form method="post" action="{% url 'maps:update_draft' concept_map.public_id %}" data-remove-item-form data-delete-url="/api/maps/{{ concept_map.public_id }}/draft/items/{{ element.index }}/">
+                  {% csrf_token %}
+                  <input type="hidden" name="draft_action" value="remove_element">
+                  <input type="hidden" name="element_index" value="{{ element.index }}">
+                  <button class="grid h-7 w-7 shrink-0 place-items-center rounded border border-ink/10 bg-white text-ink/40 hover:border-coral/40 hover:text-coral disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-ink/10 disabled:hover:text-ink/40" type="submit" aria-label="Delete {{ element.label }}" title="Delete" {% if draft_elements|length <= 2 %}disabled{% endif %}>
+                    <i data-lucide="trash-2"></i>
+                  </button>
+                </form>
+              </div>
+            {% empty %}
+              <p class="py-3 text-sm text-ink/60">No items yet.</p>
+            {% endfor %}
+          </div>
+
+          <div class="shrink-0 border-t border-ink/10 bg-paper p-4">
+            <p class="mb-3 hidden rounded border px-3 py-2 text-sm" data-editor-status></p>
+            <button class="inline-flex w-full items-center justify-center gap-2 rounded border border-ink/15 bg-white px-4 py-2.5 text-sm font-medium hover:border-ink/35" type="button" data-open-items-modal>
+              <i data-lucide="list-plus"></i>
+              Manage items
+            </button>
+          </div>
+        </aside>
+
+        <div class="relative flex min-h-[420px] min-w-0 flex-1 flex-col overflow-hidden bg-white">
+          <div class="absolute right-4 top-4 z-20">
+            <button data-fit-graph="detail-graph" class="grid h-9 w-9 place-items-center rounded border border-ink/15 bg-white text-ink/70 shadow-sm hover:border-ink/35" type="button" title="Fit graph" aria-label="Fit graph">
+              <i data-lucide="maximize"></i>
+            </button>
+          </div>
+          {{ graph_payload|json_script:"detail-graph-data" }}
+          <div id="detail-graph" class="relative min-h-0 flex-1 bg-grid" data-network-graph data-graph-source="detail-graph-data" data-node-popover data-graph-legend="detail-graph-legend"></div>
+          <div id="detail-graph-legend" class="absolute bottom-4 left-4 z-10 flex max-w-[calc(100%-2rem)] flex-wrap gap-x-4 gap-y-1.5 rounded border border-ink/10 bg-white/90 px-3 py-2 text-xs text-ink/60 shadow-sm backdrop-blur-sm"></div>
+        </div>
+      </div>
+
+      <div class="fixed inset-0 z-[60] hidden" data-items-modal aria-hidden="true">
+        <button class="absolute inset-0 h-full w-full cursor-default bg-ink/40 backdrop-blur-sm" type="button" data-close-items-modal aria-label="Close item manager"></button>
+        <div class="relative flex min-h-full items-end justify-center p-4 sm:items-center">
+          <section class="w-full max-w-xl rounded border border-ink/10 bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="items-modal-title">
+            <div class="flex items-start justify-between gap-4 border-b border-ink/10 px-5 py-4">
+              <div>
+                <p class="text-sm font-medium uppercase tracking-[0.18em] text-coral">Draft items</p>
+                <h3 id="items-modal-title" class="mt-1 text-2xl font-semibold">Manage items</h3>
+              </div>
+              <button class="grid h-9 w-9 shrink-0 place-items-center rounded border border-ink/10 bg-white text-ink/55 hover:border-ink/30 hover:text-ink" type="button" data-close-items-modal aria-label="Close item manager">
+                <i data-lucide="x"></i>
+              </button>
+            </div>
+
+            <form method="post" action="{% url 'maps:update_draft' concept_map.public_id %}" class="space-y-4 px-5 py-5" data-items-form>
+              {% csrf_token %}
+              <div>
+                <label class="sr-only" for="items_text">Items</label>
+                <textarea id="items_text" name="items_text" rows="13" class="max-h-[48vh] w-full resize-y rounded border border-ink/15 bg-white px-3 py-2 text-sm leading-6 outline-none focus:border-moss" placeholder="cat&#10;dog&#10;fish">{{ draft_items_text }}</textarea>
+                <p class="mt-2 text-xs text-ink/50">Use one item per line, or separate items with commas.</p>
+              </div>
+
+              <p class="hidden rounded border px-3 py-2 text-sm" data-modal-status></p>
+
+              <div class="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <button class="inline-flex items-center justify-center gap-2 rounded border border-ink/15 bg-white px-4 py-2 text-sm font-medium hover:border-ink/35" type="button" data-close-items-modal>
+                  Cancel
+                </button>
+                <div class="flex flex-col gap-2 sm:flex-row">
+                  <button name="draft_action" value="expand" class="inline-flex items-center justify-center gap-2 rounded border border-ink/15 bg-white px-4 py-2 text-sm font-medium hover:border-ink/35" type="submit">
+                    <i data-lucide="sparkles"></i>
+                    Expand with AI
+                  </button>
+                  <button name="draft_action" value="regenerate" class="inline-flex items-center justify-center gap-2 rounded bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-ink/90" type="submit">
+                    <i data-lucide="save"></i>
+                    Save & regenerate
+                  </button>
+                </div>
+              </div>
+            </form>
+          </section>
+        </div>
+      </div>
+
+      <script>
+        window.addEventListener('DOMContentLoaded', () => {
+          const editor = document.querySelector('[data-draft-editor]');
+          if (!editor) return;
+
+          const itemList = editor.querySelector('[data-item-list]');
+          const itemCount = editor.querySelector('[data-item-count]');
+          const itemsForm = editor.querySelector('[data-items-form]');
+          const itemsTextarea = editor.querySelector('textarea[name="items_text"]');
+          const statuses = editor.querySelectorAll('[data-editor-status], [data-modal-status]');
+          const itemsModal = editor.querySelector('[data-items-modal]');
+          const openItemsModalButton = editor.querySelector('[data-open-items-modal]');
+          const closeItemsModalButtons = editor.querySelectorAll('[data-close-items-modal]');
+          const titleForm = editor.querySelector('[data-title-form]');
+          const titleInput = editor.querySelector('[data-title-input]');
+          const titleSave = editor.querySelector('[data-title-save]');
+          const titleStatus = editor.querySelector('[data-title-status]');
+          const latestVersionBadge = editor.querySelector('[data-latest-version-badge]');
+          const latestVersionLabel = editor.querySelector('[data-latest-version-label]');
+          const noPublishedBadge = editor.querySelector('[data-no-published-badge]');
+          const graphData = document.getElementById('detail-graph-data');
+          const publishForm = editor.querySelector('[data-publish-form]');
+          const unpublishedAlert = editor.querySelector('[data-unpublished-alert]');
+          const csrfToken = editor.querySelector('input[name="csrfmiddlewaretoken"]')?.value || getCookie('csrftoken');
+          const focusableSelector = 'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
+          let currentItemText = itemsTextarea?.value || '';
+          let currentTitle = titleInput?.value || '';
+          let lastFocusedElement = null;
+
+          function setStatus(message, type = 'info') {
+            if (!statuses.length) return;
+            statuses.forEach((status) => {
+              status.textContent = message;
+              status.classList.remove('hidden', 'border-teal-200', 'bg-teal-50', 'text-teal-900', 'border-rose-200', 'bg-rose-50', 'text-rose-900', 'border-ink/10', 'bg-paper', 'text-ink/65');
+              if (type === 'error') {
+                status.classList.add('border-rose-200', 'bg-rose-50', 'text-rose-900');
+              } else if (type === 'success') {
+                status.classList.add('border-teal-200', 'bg-teal-50', 'text-teal-900');
+              } else {
+                status.classList.add('border-ink/10', 'bg-paper', 'text-ink/65');
+              }
+            });
+          }
+
+          function setTitleStatus(message) {
+            if (titleStatus) titleStatus.textContent = message;
+          }
+
+          function setBusy(scope, busy) {
+            if (!scope) return;
+            scope.querySelectorAll('button, textarea, input').forEach((element) => {
+              element.disabled = busy;
+            });
+          }
+
+          function setTitleDirty() {
+            if (!titleSave || !titleInput) return;
+            const dirty = titleInput.value.trim() !== currentTitle;
+            titleSave.classList.toggle('text-moss', dirty);
+            titleSave.classList.toggle('border-moss/40', dirty);
+          }
+
+          async function saveTitle() {
+            if (!titleInput || !editor.dataset.draftTitleUrl) return;
+            const nextTitle = titleInput.value.trim();
+            if (!nextTitle) {
+              titleInput.value = currentTitle;
+              setTitleDirty();
+              return;
+            }
+            if (nextTitle === currentTitle) return;
+            setTitleStatus('Saving title...');
+            setBusy(titleForm, true);
+            try {
+              const payload = await requestJson(editor.dataset.draftTitleUrl, {
+                method: 'PATCH',
+                body: JSON.stringify({ title: nextTitle }),
+              });
+              applyTitle(payload.title);
+              setUnpublished(payload.has_unpublished_changes !== false);
+              setTitleStatus('Title saved.');
+            } catch (error) {
+              titleInput.value = currentTitle;
+              setTitleStatus(error.message);
+              setStatus(error.message, 'error');
+            } finally {
+              setBusy(titleForm, false);
+              setTitleDirty();
+            }
+          }
+
+          function applyTitle(value) {
+            if (!value) return;
+            currentTitle = value;
+            if (titleInput) titleInput.value = value;
+            document.title = `${value} | unconscious.network`;
+          }
+
+          function openItemsModal() {
+            if (!itemsModal) return;
+            lastFocusedElement = document.activeElement;
+            if (itemsTextarea) itemsTextarea.value = currentItemText;
+            editor.querySelectorAll('[data-modal-status]').forEach((status) => status.classList.add('hidden'));
+            itemsModal.classList.remove('hidden');
+            itemsModal.setAttribute('aria-hidden', 'false');
+            document.body.classList.add('overflow-hidden');
+            requestAnimationFrame(() => itemsTextarea?.focus());
+          }
+
+          function closeItemsModal() {
+            if (!itemsModal || itemsModal.classList.contains('hidden')) return;
+            itemsModal.classList.add('hidden');
+            itemsModal.setAttribute('aria-hidden', 'true');
+            document.body.classList.remove('overflow-hidden');
+            if (itemsTextarea) itemsTextarea.value = currentItemText;
+            if (lastFocusedElement?.focus) lastFocusedElement.focus();
+          }
+
+          function itemsModalIsOpen() {
+            return Boolean(itemsModal && !itemsModal.classList.contains('hidden'));
+          }
+
+          function trapModalFocus(event) {
+            const panel = itemsModal?.querySelector('[role="dialog"]');
+            const focusable = Array.from(panel?.querySelectorAll(focusableSelector) || []);
+            if (!focusable.length) return;
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+              event.preventDefault();
+              last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+              event.preventDefault();
+              first.focus();
+            }
+          }
+
+          async function requestJson(url, options) {
+            const response = await fetch(url, {
+              credentials: 'same-origin',
+              headers: {
+                'Accept': 'application/json',
+                'Content-Type': 'application/json',
+                'X-CSRFToken': csrfToken,
+                ...(options.headers || {}),
+              },
+              ...options,
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) {
+              throw new Error(errorMessage(payload));
+            }
+            return payload;
+          }
+
+          function errorMessage(payload) {
+            if (typeof payload.detail === 'string') return payload.detail;
+            if (Array.isArray(payload.detail)) {
+              return payload.detail.map((item) => item.msg || item.message || String(item)).join(', ');
+            }
+            return 'The draft could not be updated.';
+          }
+
+          function applyDraft(payload) {
+            applyTitle(payload.title);
+            if (payload.graph && graphData) {
+              graphData.textContent = JSON.stringify(payload.graph);
+              window.NetworkGraph?.renderById('detail-graph');
+            }
+            const nodes = payload.graph?.nodes || [];
+            renderItems(nodes);
+            currentItemText = nodes.map((node) => node.label).join('\n');
+            if (itemsTextarea) {
+              itemsTextarea.value = currentItemText;
+            }
+            setUnpublished(payload.has_unpublished_changes !== false);
+          }
+
+          function renderItems(nodes) {
+            if (!itemList) return;
+            const canDelete = nodes.length > 2;
+            if (itemCount) itemCount.textContent = `${nodes.length} total`;
+            itemList.innerHTML = nodes.length ? nodes.map((node, index) => itemRow(node.label, index, canDelete)).join('') : '<p class="py-3 text-sm text-ink/60">No items yet.</p>';
+            if (window.lucide) window.lucide.createIcons();
+          }
+
+          function itemRow(label, index, canDelete) {
+            const escapedLabel = escapeHtml(label);
+            const publicId = editor.dataset.publicId;
+            return `
+              <div class="flex items-center gap-2 py-2.5">
+                <span class="min-w-0 flex-1 truncate text-sm font-medium text-ink/80" title="${escapedLabel}">${escapedLabel}</span>
+                <form method="post" action="{% url 'maps:update_draft' concept_map.public_id %}" data-remove-item-form data-delete-url="/api/maps/${publicId}/draft/items/${index}/">
+                  <input type="hidden" name="draft_action" value="remove_element">
+                  <input type="hidden" name="element_index" value="${index}">
+                  <button class="grid h-7 w-7 shrink-0 place-items-center rounded border border-ink/10 bg-white text-ink/40 hover:border-coral/40 hover:text-coral disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-ink/10 disabled:hover:text-ink/40" type="submit" aria-label="Delete ${escapedLabel}" title="Delete" ${canDelete ? '' : 'disabled'}>
+                    <i data-lucide="trash-2"></i>
+                  </button>
+                </form>
+              </div>
+            `;
+          }
+
+          function setUnpublished(value) {
+            if (publishForm) publishForm.hidden = !value;
+            if (unpublishedAlert) unpublishedAlert.classList.toggle('hidden', !value);
+          }
+
+          function setLatestPublished(versionNumber) {
+            if (!versionNumber) return;
+            if (latestVersionBadge) {
+              latestVersionBadge.href = `/maps/${editor.dataset.publicId}/versions/${versionNumber}/`;
+              latestVersionBadge.classList.remove('hidden');
+              latestVersionBadge.classList.add('inline-flex');
+            }
+            if (latestVersionLabel) latestVersionLabel.textContent = `Published v${versionNumber}`;
+            if (noPublishedBadge) noPublishedBadge.classList.add('hidden');
+          }
+
+          function escapeHtml(value) {
+            return String(value)
+              .replaceAll('&', '&amp;')
+              .replaceAll('<', '&lt;')
+              .replaceAll('>', '&gt;')
+              .replaceAll('"', '&quot;')
+              .replaceAll("'", '&#039;');
+          }
+
+          function getCookie(name) {
+            return document.cookie
+              .split(';')
+              .map((cookie) => cookie.trim())
+              .find((cookie) => cookie.startsWith(`${name}=`))
+              ?.split('=')
+              .slice(1)
+              .join('=') || '';
+          }
+
+          titleForm?.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            await saveTitle();
+          });
+          titleInput?.addEventListener('input', setTitleDirty);
+          titleInput?.addEventListener('change', saveTitle);
+          titleInput?.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              saveTitle();
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              titleInput.value = currentTitle;
+              setTitleDirty();
+              titleInput.blur();
+            }
+          });
+
+          openItemsModalButton?.addEventListener('click', openItemsModal);
+          closeItemsModalButtons.forEach((button) => {
+            button.addEventListener('click', closeItemsModal);
+          });
+          document.addEventListener('keydown', (event) => {
+            if (!itemsModalIsOpen()) return;
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              closeItemsModal();
+            } else if (event.key === 'Tab') {
+              trapModalFocus(event);
+            }
+          });
+
+          editor.addEventListener('submit', async (event) => {
+            const removeForm = event.target.closest('[data-remove-item-form]');
+            if (!removeForm) return;
+            event.preventDefault();
+            setStatus('Removing item...');
+            setBusy(removeForm, true);
+            try {
+              const payload = await requestJson(removeForm.dataset.deleteUrl, { method: 'DELETE', body: '{}' });
+              applyDraft(payload);
+              setStatus('Item removed.', 'success');
+            } catch (error) {
+              setStatus(error.message, 'error');
+              setBusy(removeForm, false);
+            }
+          });
+
+          if (itemsForm) {
+            itemsForm.addEventListener('submit', async (event) => {
+              event.preventDefault();
+              const action = event.submitter?.value || 'regenerate';
+              setStatus(action === 'expand' ? 'Expanding with AI...' : 'Saving and regenerating...');
+              setBusy(itemsForm, true);
+              try {
+                const payload = await requestJson(editor.dataset.draftItemsUrl, {
+                  method: 'PATCH',
+                  body: JSON.stringify({
+                    items: itemsTextarea?.value || '',
+                    expand: action === 'expand',
+                  }),
+                });
+                applyDraft(payload);
+                setStatus(action === 'expand' ? 'Expanded with AI.' : 'Draft regenerated.', 'success');
+                closeItemsModal();
+              } catch (error) {
+                setStatus(error.message, 'error');
+              } finally {
+                setBusy(itemsForm, false);
+              }
+            });
+          }
+
+          if (publishForm) {
+            publishForm.addEventListener('submit', async (event) => {
+              event.preventDefault();
+              setStatus('Publishing...');
+              setBusy(publishForm, true);
+              try {
+                const payload = await requestJson(publishForm.dataset.apiUrl, { method: 'POST', body: '{}' });
+                applyTitle(payload.title);
+                if (payload.graph && graphData) {
+                  graphData.textContent = JSON.stringify(payload.graph);
+                  window.NetworkGraph?.renderById('detail-graph');
+                }
+                setLatestPublished(payload.version);
+                setUnpublished(false);
+                setStatus(`Published version ${payload.version}.`, 'success');
+              } catch (error) {
+                setStatus(error.message, 'error');
+              } finally {
+                setBusy(publishForm, false);
+              }
+            });
+          }
+        });
+      </script>
+    </section>
+  {% else %}
+    <section class="w-full px-5 py-8">
+      <div class="mb-5 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <p class="mb-2 text-sm font-medium uppercase tracking-[0.18em] {% if showing_draft %}text-coral{% else %}text-moss{% endif %}">
+            {% if showing_draft %}Private Draft{% elif permalink_view %}Permanent Version{% else %}Latest Published{% endif %}
+          </p>
+          <h1 class="max-w-4xl text-4xl font-semibold tracking-normal md:text-5xl" data-map-title>{{ title }}</h1>
+          <p class="mt-3 max-w-3xl text-ink/70">
+            Version {{ version.version_number }} published by {{ concept_map.owner.profile.public_name|default:concept_map.owner.username }}.
+            {% if concept_map.forked_from_version %}Based on {{ concept_map.forked_from_version.title }} v{{ concept_map.forked_from_version.version_number }}.{% endif %}
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          {% if version %}
+            {% if request.user.is_authenticated %}
+              <form method="post" action="{% url 'maps:fork' concept_map.public_id version.version_number %}">
+                {% csrf_token %}
+                <button class="inline-flex items-center gap-2 rounded bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-ink/90" type="submit">
+                  <i data-lucide="square-pen"></i>
+                  Edit
+                </button>
+              </form>
+            {% else %}
+              <a class="inline-flex items-center gap-2 rounded bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-ink/90" href="{% url 'login' %}">
+                <i data-lucide="log-in"></i>
+                Log in to edit
+              </a>
+            {% endif %}
+          {% endif %}
+        </div>
+      </div>
+
       <div class="detail-graph-shell rounded border border-ink/10 bg-white">
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-ink/10 px-4 py-3 text-sm">
           <div class="flex flex-wrap items-center gap-4 text-ink/70">
@@ -186,10 +521,6 @@
             {% endif %}
           </div>
           <div class="flex items-center gap-4">
-            <label class="flex items-center gap-3">
-              <span class="text-ink/65">Similarity</span>
-              <input data-edge-filter="detail-graph" class="h-2 w-36 accent-moss" type="range" min="0" max="1" step="0.01" value="{{ graph_payload.meta.threshold|default:'0.35' }}">
-            </label>
             <button data-fit-graph="detail-graph" class="inline-flex items-center gap-2 rounded border border-ink/15 bg-white px-3 py-2 hover:border-ink/35" type="button">
               <i data-lucide="maximize"></i>
               Fit
@@ -197,23 +528,18 @@
           </div>
         </div>
         {{ graph_payload|json_script:"detail-graph-data" }}
-        <div id="detail-graph" class="min-h-[570px]" data-network-graph data-graph-source="detail-graph-data" data-node-detail="node-detail"></div>
+        <div id="detail-graph" class="relative min-h-[570px]" data-network-graph data-graph-source="detail-graph-data" data-node-popover data-graph-legend="detail-graph-legend"></div>
+        <div id="detail-graph-legend" class="flex flex-wrap gap-x-4 gap-y-1.5 border-t border-ink/10 px-4 py-3 text-xs text-ink/60"></div>
       </div>
 
       <div class="mt-8 grid gap-8 lg:grid-cols-[1fr_340px]">
         <section class="border-t border-ink/10 pt-6">
           <p class="text-sm font-medium uppercase tracking-[0.18em] text-cobalt">Read-only</p>
           <h2 class="mt-2 text-2xl font-semibold">Snapshot interpretation</h2>
-          <p class="mt-3 text-sm leading-6 text-ink/70">Clusters, distances, and edge weights describe this version as published. To build on it, fork the version into your own private draft.</p>
+          <p class="mt-3 text-sm leading-6 text-ink/70">Clusters and pairwise distances describe this version as published. To build on it, edit your own private draft.</p>
         </section>
 
         <aside class="space-y-6 border-t border-ink/10 pt-6 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
-          <div>
-            <p class="text-sm font-medium uppercase tracking-[0.18em] text-moss">Node Detail</p>
-            <div id="node-detail" class="mt-3 rounded border border-ink/10 bg-white p-4 text-sm text-ink/70">
-              Select a node to inspect its source and relationship count.
-            </div>
-          </div>
           <div>
             <p class="text-sm font-medium uppercase tracking-[0.18em] text-gold">Versions</p>
             <div class="mt-3 space-y-2">
@@ -229,44 +555,6 @@
           </div>
         </aside>
       </div>
-    {% endif %}
-
-    <script>
-      window.addEventListener('DOMContentLoaded', () => {
-        const list = document.querySelector('[data-draft-elements]');
-        const addButton = document.querySelector('[data-add-element]');
-        if (!list || !addButton) return;
-
-        const rowTemplate = `
-          <div data-element-row class="rounded-lg border border-ink/10 bg-paper p-3">
-            <div class="mb-2 flex items-start justify-between gap-2">
-              <label class="sr-only">Element label</label>
-              <input name="element_label" class="min-w-0 flex-1 rounded border border-ink/15 bg-white px-3 py-2 text-sm font-medium outline-none focus:border-moss" maxlength="180" placeholder="Element label">
-              <button type="button" data-remove-element class="grid h-9 w-9 shrink-0 place-items-center rounded border border-ink/10 bg-white text-ink/55 hover:border-coral/40 hover:text-coral" aria-label="Delete element">
-                <i data-lucide="trash-2"></i>
-              </button>
-            </div>
-            <label class="sr-only">Element description</label>
-            <textarea name="element_description" rows="3" class="w-full resize-y rounded border border-ink/15 bg-white px-3 py-2 text-sm leading-5 outline-none focus:border-moss" placeholder="Short description"></textarea>
-            <input type="hidden" name="element_source_type" value="user">
-            <p class="mt-2 text-xs text-ink/45">User provided</p>
-          </div>
-        `;
-
-        addButton.addEventListener('click', () => {
-          list.insertAdjacentHTML('beforeend', rowTemplate);
-          if (window.lucide) window.lucide.createIcons();
-          const inputs = list.querySelectorAll('input[name="element_label"]');
-          inputs[inputs.length - 1]?.focus();
-        });
-
-        list.addEventListener('click', (event) => {
-          const button = event.target.closest('[data-remove-element]');
-          if (!button) return;
-          const row = button.closest('[data-element-row]');
-          if (row) row.remove();
-        });
-      });
-    </script>
-  </section>
+    </section>
+  {% endif %}
 {% endblock %}

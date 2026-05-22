@@ -39,8 +39,8 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
 
 - Default `OPENAI_EMBEDDING_MODEL=text-embedding-3-small`.
 - Use cosine similarity.
-- Default similarity threshold: `0.35`.
-- Default top-k per node: `4`.
+- Persist sparse threshold/top-k edges for compatibility and semantic-region metadata.
+- Include all unordered pairwise cosine distances in graph JSON for layout.
 - Store embedding vectors in SQLite JSON for v1.
 - Keep the service boundary open for pgvector later.
 
@@ -54,7 +54,7 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
 ### Frontend
 
 - Use Django templates, vanilla JavaScript, and Tailwind CSS.
-- Use D3 force graph for visualization.
+- Use a D3 force graph driven by invisible all-pair distance constraints.
 - The English UI should include:
   - Concept textarea.
   - Title input.
@@ -62,7 +62,6 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
   - Generate button.
   - Graph view.
   - Node detail panel.
-  - Similarity filter.
   - Recent atlas list.
   - Shareable map URL.
   - Fork action for maps owned by someone else.
@@ -71,7 +70,7 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
 
 ## Test Plan
 
-- Unit tests for concept parsing, normalization, dedupe, similarity calculation, thresholding, and top-k edge generation.
+- Unit tests for concept parsing, normalization, dedupe, similarity calculation, all-pair distance generation, thresholding, and top-k edge generation.
 - Service tests with mocked OpenAI embedding and expansion responses.
 - API tests for creating maps, fetching maps, listing recent maps, invalid input, empty input, oversized input, missing API key, UUID public ids, owner-only mutations, read-only non-owner access, and forking.
 - Template/UI smoke tests for initial page rendering and graph payload hydration.

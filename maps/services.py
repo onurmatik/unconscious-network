@@ -27,6 +27,8 @@ DEFAULT_RELATIONSHIP_MODE = "clustered"
 DEFAULT_SET_ELEMENT_COUNT = 12
 MAX_FINAL_CONCEPTS = 80
 MIN_CONCEPTS = 2
+ALL_PAIR_DISTANCE_LAYOUT = "all_pair_cosine_distance"
+SPARSE_EDGE_FALLBACK_LAYOUT = "sparse_edge_fallback"
 
 RELATIONSHIP_MODES = {
     "clustered": {
@@ -180,10 +182,12 @@ def interpret_seed(seed: str, client: Any | None = None) -> SeedInterpretation:
         instructions=(
             "Interpret a user's map creation input for a semantic network draft. "
             "Classify the input as either an explicit concept list or a set description. "
-            "If it is a list, preserve the user's concept labels exactly and provide concise descriptions. "
+            "If it is a list, preserve the user's concept labels exactly and provide private embedding-helper descriptions. "
             f"If it is a set description, generate about {DEFAULT_SET_ELEMENT_COUNT} representative elements. "
             "Choose the best relationship_mode from clustered, balanced, or broad. "
-            "Return only concise, concrete map elements."
+            "Infer each label's intended meaning from the seed and neighboring elements; for ambiguous labels, "
+            "choose the sense that best fits the map context, such as spider as an arthropod animal in an "
+            "animal context or web crawler in a web technology context. Return only concise, concrete map elements."
         ),
         input=json.dumps(
             {
@@ -316,8 +320,12 @@ def describe_terms_context(
         instructions=(
             "Prepare an editable semantic network draft from a fixed element list. "
             "Do not add, remove, rename, or reorder elements. "
-            "Generate a concise map title and short dictionary-style descriptions for each element. "
-            "Use the selected relationship mode only as context for the title and descriptions."
+            "Generate a concise map title and private embedding-helper descriptions for each element. "
+            "Descriptions are not shown to users; they only disambiguate labels before embeddings are created. "
+            "Infer each label's intended meaning from the full element list. For ambiguous labels, choose the "
+            "sense that best fits the map context, such as spider as an arthropod animal in an animal context "
+            "or web crawler in a web technology context. Use the selected relationship mode only as context "
+            "for the title and descriptions."
         ),
         input=json.dumps(
             {
@@ -380,9 +388,10 @@ def expand_concept_context(user_terms: list[ConceptTerm], client: Any | None = N
         model=getattr(settings, "OPENAI_EXPANSION_MODEL", "gpt-5-mini"),
         instructions=(
             "Generate semantic context for a network map. "
-            "For each input concept, provide a brief concrete definition that disambiguates the intended common meaning. "
+            "For each input concept, provide a private embedding-helper definition that disambiguates the intended meaning. "
             f"Then generate exactly {target_count} related concepts that fit the same semantic field but are not already present. "
-            "Use concise labels and short dictionary-style descriptions."
+            "Infer ambiguous meanings from the full input set, such as spider as an arthropod animal in an animal "
+            "context or web crawler in a web technology context. Use concise labels and short dictionary-style descriptions."
         ),
         input=json.dumps({"concepts": labels, "new_concept_count": target_count}, ensure_ascii=False),
         max_output_tokens=1200,
@@ -597,6 +606,10 @@ def raw_input_from_terms(terms: list[ConceptTerm]) -> str:
     return "\n".join(term.label for term in terms)
 
 
+def raw_input_from_node_records(node_records: list[dict[str, Any]]) -> str:
+    return "\n".join(str(record.get("label", "")).strip() for record in node_records if record.get("label"))
+
+
 def fallback_title_from_terms(terms: list[ConceptTerm]) -> str:
     labels = [term.label for term in terms[:3]]
     if not labels:
@@ -679,11 +692,13 @@ def generate_graph_payload_from_terms(
         top_k=mode_settings["top_k"],
         weight_curve=mode_settings["weight_curve"],
     )
+    distance_records = build_distance_records(embeddings)
     clusters = assign_clusters(len(terms), edge_records)
     node_records = build_node_records(terms, embeddings, clusters, edge_records)
     graph_json = build_graph_json(
         node_records,
         edge_records,
+        distance_records,
         threshold=mode_settings["threshold"],
         top_k=mode_settings["top_k"],
     )
@@ -755,6 +770,22 @@ def build_edge_records(
             reverse=True,
         )
     ]
+
+
+def build_distance_records(embeddings: list[list[float]]) -> list[dict[str, Any]]:
+    records = []
+    for source_index in range(len(embeddings)):
+        for target_index in range(source_index + 1, len(embeddings)):
+            similarity = cosine_similarity(embeddings[source_index], embeddings[target_index])
+            records.append(
+                {
+                    "source_index": source_index,
+                    "target_index": target_index,
+                    "similarity": round(similarity, 6),
+                    "distance": round(1 - similarity, 6),
+                }
+            )
+    return records
 
 
 def relationship_weight(similarity: float, weight_curve: str = "linear") -> float:
@@ -831,6 +862,7 @@ def build_node_records(
 def build_graph_json(
     node_records: list[dict[str, Any]],
     edge_records: list[dict[str, Any]],
+    distance_records: list[dict[str, Any]],
     *,
     threshold: float = DEFAULT_THRESHOLD,
     top_k: int = DEFAULT_TOP_K,
@@ -845,7 +877,6 @@ def build_graph_json(
                 "degree": record["degree"],
                 "x": record["projection_metadata"]["x"],
                 "y": record["projection_metadata"]["y"],
-                "description": record.get("description", ""),
             }
             for record in node_records
         ],
@@ -858,13 +889,113 @@ def build_graph_json(
             }
             for record in edge_records
         ],
+        "distances": [
+            {
+                "source": str(record["source_index"]),
+                "target": str(record["target_index"]),
+                "similarity": record["similarity"],
+                "distance": record["distance"],
+            }
+            for record in distance_records
+        ],
         "meta": {
             "node_count": len(node_records),
             "edge_count": len(edge_records),
+            "distance_count": len(distance_records),
+            "layout_model": ALL_PAIR_DISTANCE_LAYOUT,
             "threshold": threshold,
             "top_k": top_k,
         },
     }
+
+
+def graph_json_with_distances(
+    graph_json: dict[str, Any] | None,
+    node_records: list[dict[str, Any]] | None = None,
+    *,
+    include_descriptions: bool = False,
+) -> dict[str, Any]:
+    payload = dict(graph_json or {})
+    payload["nodes"] = _graph_nodes_for_payload(
+        list(payload.get("nodes") or []),
+        node_records or [],
+        include_descriptions=include_descriptions,
+    )
+    payload["edges"] = list(payload.get("edges") or [])
+    payload["meta"] = dict(payload.get("meta") or {})
+
+    if isinstance(payload.get("distances"), list) and payload["distances"]:
+        payload["meta"].setdefault("distance_count", len(payload["distances"]))
+        payload["meta"].setdefault("layout_model", ALL_PAIR_DISTANCE_LAYOUT)
+        return payload
+
+    embeddings = [
+        record.get("embedding_vector")
+        for record in (node_records or [])
+        if isinstance(record.get("embedding_vector"), list)
+    ]
+    if payload["nodes"] and len(embeddings) == len(payload["nodes"]):
+        distance_records = build_distance_records(embeddings)
+        payload["distances"] = [
+            {
+                "source": str(record["source_index"]),
+                "target": str(record["target_index"]),
+                "similarity": record["similarity"],
+                "distance": record["distance"],
+            }
+            for record in distance_records
+        ]
+        payload["meta"]["distance_count"] = len(distance_records)
+        payload["meta"]["layout_model"] = ALL_PAIR_DISTANCE_LAYOUT
+        return payload
+
+    payload.setdefault("distances", [])
+    payload["meta"].setdefault("distance_count", len(payload["distances"]))
+    payload["meta"].setdefault("layout_model", SPARSE_EDGE_FALLBACK_LAYOUT)
+    return payload
+
+
+def _graph_nodes_for_payload(
+    graph_nodes: list[Any],
+    node_records: list[dict[str, Any]],
+    *,
+    include_descriptions: bool = False,
+) -> list[dict[str, Any]]:
+    nodes = [_public_graph_node(node) for node in graph_nodes]
+    if not include_descriptions:
+        return nodes
+
+    records_by_index = {
+        str(record.get("index", index)): record
+        for index, record in enumerate(node_records)
+        if isinstance(record, dict)
+    }
+    for index, node in enumerate(nodes):
+        record = records_by_index.get(str(node.get("id"))) or records_by_index.get(str(index))
+        description = (record or {}).get("description", "")
+        if description:
+            node["description"] = str(description)
+    return nodes
+
+
+def _public_graph_node(node: Any) -> dict[str, Any]:
+    if not isinstance(node, dict):
+        return {}
+    payload = dict(node)
+    payload.pop("description", None)
+    return payload
+
+
+def graph_json_for_version(version: ConceptMapVersion) -> dict[str, Any]:
+    node_records = [
+        {
+            "index": index,
+            "embedding_vector": node.embedding_vector,
+            "description": node.projection_metadata.get("description", ""),
+        }
+        for index, node in enumerate(version.nodes.all().order_by("id"))
+    ]
+    return graph_json_with_distances(version.graph_json, node_records, include_descriptions=True)
 
 
 def normalize_title(title: str) -> str:
@@ -1025,6 +1156,130 @@ def update_map_draft_from_terms(
 
 
 @transaction.atomic
+def remove_map_draft_element(concept_map: ConceptMap, *, element_index: int) -> ConceptMap:
+    node_records = [dict(record) for record in (concept_map.draft_node_records or [])]
+    if element_index < 0 or element_index >= len(node_records):
+        raise GraphInputError("Item not found.")
+    if len(node_records) <= MIN_CONCEPTS:
+        raise GraphInputError("A map needs at least two items.")
+
+    index_map: dict[int, int] = {}
+    remaining_records: list[dict[str, Any]] = []
+    for old_index, record in enumerate(node_records):
+        if old_index == element_index:
+            continue
+        new_index = len(remaining_records)
+        index_map[old_index] = new_index
+        record["index"] = new_index
+        remaining_records.append(record)
+
+    remaining_edges: list[dict[str, Any]] = []
+    for edge in concept_map.draft_edge_records or []:
+        source_index = int(edge.get("source_index", -1))
+        target_index = int(edge.get("target_index", -1))
+        if source_index not in index_map or target_index not in index_map:
+            continue
+        edge_record = dict(edge)
+        edge_record["source_index"] = index_map[source_index]
+        edge_record["target_index"] = index_map[target_index]
+        remaining_edges.append(edge_record)
+
+    _refresh_node_degrees(remaining_records, remaining_edges)
+    embeddings = _embeddings_from_node_records(remaining_records)
+    distance_records = build_distance_records(embeddings) if len(embeddings) == len(remaining_records) else []
+    model_metadata = _draft_metadata_after_local_item_change(concept_map, remaining_records)
+    graph_json = build_graph_json(
+        remaining_records,
+        remaining_edges,
+        distance_records,
+        threshold=float(model_metadata.get("threshold") or DEFAULT_THRESHOLD),
+        top_k=int(model_metadata.get("top_k") or DEFAULT_TOP_K),
+    )
+    graph_json["meta"].update(model_metadata)
+
+    concept_map.draft_raw_input = raw_input_from_node_records(remaining_records)
+    concept_map.draft_model_metadata = model_metadata
+    concept_map.draft_graph_json = graph_json
+    concept_map.draft_node_records = remaining_records
+    concept_map.draft_edge_records = remaining_edges
+    concept_map.draft_updated_at = timezone.now()
+    concept_map.save(
+        update_fields=[
+            "draft_raw_input",
+            "draft_model_metadata",
+            "draft_graph_json",
+            "draft_node_records",
+            "draft_edge_records",
+            "draft_updated_at",
+            "updated_at",
+        ]
+    )
+    return concept_map
+
+
+def _refresh_node_degrees(
+    node_records: list[dict[str, Any]],
+    edge_records: list[dict[str, Any]],
+) -> None:
+    degree = {index: 0 for index in range(len(node_records))}
+    for edge in edge_records:
+        degree[edge["source_index"]] += 1
+        degree[edge["target_index"]] += 1
+    for index, record in enumerate(node_records):
+        record["degree"] = degree[index]
+
+
+def _embeddings_from_node_records(node_records: list[dict[str, Any]]) -> list[list[float]]:
+    embeddings = []
+    for record in node_records:
+        embedding = record.get("embedding_vector")
+        if not isinstance(embedding, list):
+            return []
+        embeddings.append(embedding)
+    return embeddings
+
+
+def _draft_metadata_after_local_item_change(
+    concept_map: ConceptMap,
+    node_records: list[dict[str, Any]],
+) -> dict[str, Any]:
+    metadata = dict(concept_map.draft_model_metadata or {})
+    mode = normalize_relationship_mode(metadata.get("relationship_mode"))
+    mode_settings = relationship_mode_settings(mode)
+    input_count = len(
+        [record for record in node_records if record.get("source_type") == ConceptNode.SOURCE_USER]
+    )
+    metadata.update(
+        {
+            "relationship_mode": mode,
+            "relationship_mode_label": mode_settings["label"],
+            "threshold": metadata.get("threshold", mode_settings["threshold"]),
+            "top_k": metadata.get("top_k", mode_settings["top_k"]),
+            "weight_curve": metadata.get("weight_curve", mode_settings["weight_curve"]),
+            "input_count": input_count,
+            "expanded_count": max(0, len(node_records) - input_count),
+            "final_count": len(node_records),
+            "described_count": len([record for record in node_records if record.get("description")]),
+        }
+    )
+    return metadata
+
+
+@transaction.atomic
+def update_map_draft_title(concept_map: ConceptMap, *, title: str) -> ConceptMap:
+    concept_map.draft_title = normalize_title(title)
+    concept_map.draft_updated_at = timezone.now()
+    concept_map.save(
+        update_fields=[
+            "draft_title",
+            "draft_updated_at",
+            "updated_at",
+        ]
+    )
+    return concept_map
+
+
+@transaction.atomic
 def update_map_draft(
     concept_map: ConceptMap,
     *,
@@ -1133,6 +1388,7 @@ def _create_version_edges(version, edge_records, node_by_index):
 
 @transaction.atomic
 def fork_version(version: ConceptMapVersion, owner) -> ConceptMap:
+    version_nodes = list(version.nodes.all().order_by("id"))
     node_records = [
         {
             "index": index,
@@ -1145,9 +1401,9 @@ def fork_version(version: ConceptMapVersion, owner) -> ConceptMap:
             "cluster": node.cluster,
             "degree": _node_degree(node),
         }
-        for index, node in enumerate(version.nodes.all().order_by("id"))
+        for index, node in enumerate(version_nodes)
     ]
-    node_index_by_id = {node.id: index for index, node in enumerate(version.nodes.all().order_by("id"))}
+    node_index_by_id = {node.id: index for index, node in enumerate(version_nodes)}
     edge_records = [
         {
             "source_index": node_index_by_id[edge.source_id],
@@ -1165,7 +1421,7 @@ def fork_version(version: ConceptMapVersion, owner) -> ConceptMap:
         draft_raw_input=version.raw_input,
         draft_expand=version.expand,
         draft_model_metadata=version.model_metadata,
-        draft_graph_json=version.graph_json,
+        draft_graph_json=graph_json_with_distances(version.graph_json, node_records),
         draft_node_records=node_records,
         draft_edge_records=edge_records,
         draft_updated_at=timezone.now(),
@@ -1210,7 +1466,7 @@ def version_payload(version: ConceptMapVersion, request_user=None) -> dict[str, 
         "is_owner": is_owner,
         "is_latest": concept_map.latest_published_version_id == version.id,
         "forked_from": _fork_payload(concept_map.forked_from_version),
-        "graph": version.graph_json,
+        "graph": graph_json_for_version(version),
         "meta": version.model_metadata,
     }
 
@@ -1223,7 +1479,11 @@ def draft_payload(concept_map: ConceptMap, request_user=None) -> dict[str, Any]:
         "owner": _owner_payload(concept_map.owner),
         "is_owner": is_owner,
         "has_unpublished_changes": concept_map.has_unpublished_changes,
-        "graph": concept_map.draft_graph_json,
+        "graph": graph_json_with_distances(
+            concept_map.draft_graph_json,
+            concept_map.draft_node_records,
+            include_descriptions=is_owner,
+        ),
         "meta": concept_map.draft_model_metadata,
     }
 
