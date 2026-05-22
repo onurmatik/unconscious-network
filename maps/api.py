@@ -10,6 +10,7 @@ from .services import (
     GraphInputError,
     OpenAISetupError,
     create_map_draft,
+    create_map_draft_from_seed,
     draft_payload,
     fork_version,
     latest_published_versions,
@@ -17,13 +18,15 @@ from .services import (
     normalize_relationship_mode,
     publish_map,
     update_map_draft,
+    update_map_draft_from_seed,
     version_payload,
 )
 
 
 class MapDraftIn(Schema):
+    seed: str = ""
     title: str = ""
-    concepts: str
+    concepts: str = ""
     expand: bool = False
     relationship_mode: str = DEFAULT_RELATIONSHIP_MODE
 
@@ -58,13 +61,16 @@ def _handle_generation_error(exc):
 def create_map(request, payload: MapDraftIn):
     _require_auth(request)
     try:
-        concept_map = create_map_draft(
-            request.user,
-            title=payload.title,
-            raw_input=payload.concepts,
-            expand=payload.expand,
-            relationship_mode=normalize_relationship_mode(payload.relationship_mode),
-        )
+        if payload.seed:
+            concept_map = create_map_draft_from_seed(request.user, seed=payload.seed)
+        else:
+            concept_map = create_map_draft(
+                request.user,
+                title=payload.title,
+                raw_input=payload.concepts,
+                expand=payload.expand,
+                relationship_mode=normalize_relationship_mode(payload.relationship_mode),
+            )
     except (GraphInputError, OpenAISetupError) as exc:
         _handle_generation_error(exc)
     return draft_payload(concept_map, request.user)
@@ -75,13 +81,16 @@ def update_draft(request, public_id: UUID, payload: MapDraftIn):
     _require_auth(request)
     concept_map = _owned_map_or_403(public_id, request.user)
     try:
-        concept_map = update_map_draft(
-            concept_map,
-            title=payload.title,
-            raw_input=payload.concepts,
-            expand=payload.expand,
-            relationship_mode=normalize_relationship_mode(payload.relationship_mode),
-        )
+        if payload.seed:
+            concept_map = update_map_draft_from_seed(concept_map, seed=payload.seed)
+        else:
+            concept_map = update_map_draft(
+                concept_map,
+                title=payload.title,
+                raw_input=payload.concepts,
+                expand=payload.expand,
+                relationship_mode=normalize_relationship_mode(payload.relationship_mode),
+            )
     except (GraphInputError, OpenAISetupError) as exc:
         _handle_generation_error(exc)
     return draft_payload(concept_map, request.user)

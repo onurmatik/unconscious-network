@@ -9,17 +9,19 @@ from django.views.decorators.http import require_POST
 
 from .models import ConceptMap, ConceptMapVersion, MapOfDaySelection
 from .services import (
-    DEFAULT_RELATIONSHIP_MODE,
     GraphInputError,
     OpenAISetupError,
     create_map_draft,
+    create_map_draft_from_seed,
     fork_version,
     latest_published_versions,
     map_of_day_version,
     normalize_relationship_mode,
     publish_map,
     relationship_mode_options,
+    terms_from_element_payload,
     update_map_draft,
+    update_map_draft_from_terms,
 )
 
 
@@ -46,24 +48,14 @@ def index(request):
 @login_required
 def new_map(request):
     context = {
-        "title": "",
-        "concepts": "",
-        "expand": False,
-        "relationship_mode": DEFAULT_RELATIONSHIP_MODE,
-        "relationship_mode_options": relationship_mode_options(),
+        "seed": "",
     }
     if request.method == "POST":
-        context["title"] = request.POST.get("title", "")
-        context["concepts"] = request.POST.get("concepts", "")
-        context["expand"] = request.POST.get("expand") == "on"
-        context["relationship_mode"] = normalize_relationship_mode(request.POST.get("relationship_mode"))
+        context["seed"] = request.POST.get("seed", "")
         try:
-            concept_map = create_map_draft(
+            concept_map = create_map_draft_from_seed(
                 request.user,
-                title=context["title"],
-                raw_input=context["concepts"],
-                expand=context["expand"],
-                relationship_mode=context["relationship_mode"],
+                seed=context["seed"],
             )
         except (GraphInputError, OpenAISetupError) as exc:
             messages.error(request, str(exc))
@@ -113,6 +105,7 @@ def detail(request, public_id: UUID):
             "has_unpublished_changes": concept_map.has_unpublished_changes,
             "draft_title": concept_map.draft_title,
             "draft_raw_input": concept_map.draft_raw_input,
+            "draft_elements": draft_elements(concept_map),
             "draft_expand": concept_map.draft_expand,
             "draft_relationship_mode": draft_relationship_mode,
             "relationship_mode_options": relationship_mode_options(),
@@ -151,6 +144,7 @@ def version_detail(request, public_id: UUID, version_number: int):
             "has_unpublished_changes": concept_map.has_unpublished_changes,
             "draft_title": concept_map.draft_title,
             "draft_raw_input": concept_map.draft_raw_input,
+            "draft_elements": draft_elements(concept_map),
             "draft_expand": concept_map.draft_expand,
             "draft_relationship_mode": draft_relationship_mode,
             "relationship_mode_options": relationship_mode_options(),
@@ -164,13 +158,26 @@ def version_detail(request, public_id: UUID, version_number: int):
 def update_draft(request, public_id: UUID):
     concept_map = _owned_map(public_id, request.user)
     try:
-        update_map_draft(
-            concept_map,
-            title=request.POST.get("title", ""),
-            raw_input=request.POST.get("concepts", ""),
-            expand=request.POST.get("expand") == "on",
-            relationship_mode=normalize_relationship_mode(request.POST.get("relationship_mode")),
-        )
+        if request.POST.get("draft_action") in {"regenerate", "expand"} or request.POST.getlist("element_label"):
+            terms = terms_from_element_payload(
+                request.POST.getlist("element_label"),
+                request.POST.getlist("element_description"),
+                request.POST.getlist("element_source_type"),
+            )
+            update_map_draft_from_terms(
+                concept_map,
+                terms=terms,
+                relationship_mode=normalize_relationship_mode(request.POST.get("relationship_mode")),
+                expand_with_ai=request.POST.get("draft_action") == "expand",
+            )
+        else:
+            update_map_draft(
+                concept_map,
+                title=request.POST.get("title", ""),
+                raw_input=request.POST.get("concepts", ""),
+                expand=request.POST.get("expand") == "on",
+                relationship_mode=normalize_relationship_mode(request.POST.get("relationship_mode")),
+            )
     except (GraphInputError, OpenAISetupError) as exc:
         messages.error(request, str(exc))
     else:
@@ -213,3 +220,14 @@ def _owned_map(public_id, user):
     if concept_map.owner_id != user.id:
         raise Http404("Map not found.")
     return concept_map
+
+
+def draft_elements(concept_map):
+    return [
+        {
+            "label": record.get("label", ""),
+            "description": record.get("description", ""),
+            "source_type": record.get("source_type", "user"),
+        }
+        for record in concept_map.draft_node_records
+    ]

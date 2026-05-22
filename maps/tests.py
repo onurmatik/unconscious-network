@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -8,16 +9,20 @@ from django.utils import timezone
 
 from .models import ConceptMap, ConceptMapVersion, MapOfDaySelection
 from .services import (
+    ConceptTerm,
     GraphInputError,
     build_edge_records,
     cosine_similarity,
     create_map_draft,
+    create_map_draft_from_seed,
     fork_version,
     generate_graph_payload,
     map_of_day_version,
     parse_concepts,
     publish_map,
+    terms_from_element_payload,
     update_map_draft,
+    update_map_draft_from_terms,
 )
 
 
@@ -43,6 +48,80 @@ class FakeOpenAI:
                 for index, label in enumerate(input)
             ]
             return SimpleNamespace(data=data)
+
+    def __init__(self):
+        self.responses = self.Responses()
+        self.embeddings = self.Embeddings()
+
+
+class SeedOpenAI(FakeOpenAI):
+    class Responses:
+        def create(self, **kwargs):
+            schema_name = kwargs["text"]["format"]["name"]
+            payload = json.loads(kwargs.get("input") or "{}")
+
+            if schema_name == "map_seed_interpretation":
+                seed = payload.get("seed", "")
+                if seed == "pet animals":
+                    return SimpleNamespace(
+                        output_text=json.dumps(
+                            {
+                                "input_type": "set_description",
+                                "title": "Pet Animal Field",
+                                "relationship_mode": "clustered",
+                                "elements": [
+                                    {"label": "cat", "description": "small domesticated feline"},
+                                    {"label": "dog", "description": "domesticated canine companion"},
+                                    {"label": "fish", "description": "aquatic companion animal"},
+                                ],
+                            }
+                        )
+                    )
+                return SimpleNamespace(
+                    output_text=json.dumps(
+                        {
+                            "input_type": "list",
+                            "title": "Pet Companions",
+                            "relationship_mode": "broad",
+                            "elements": [
+                                {"label": "cat", "description": "small domesticated feline"},
+                                {"label": "dog", "description": "domesticated canine companion"},
+                                {"label": "fish", "description": "aquatic companion animal"},
+                            ],
+                        }
+                    )
+                )
+
+            if schema_name == "draft_element_descriptions":
+                labels = [item["label"] for item in payload.get("elements", [])]
+                return SimpleNamespace(
+                    output_text=json.dumps(
+                        {
+                            "title": "Edited Pet Map",
+                            "elements": [
+                                {"label": label, "description": f"{label} description"}
+                                for label in labels
+                            ],
+                        }
+                    )
+                )
+
+            if schema_name == "concept_expansion":
+                return SimpleNamespace(
+                    output_text=json.dumps(
+                        {
+                            "input_concepts": [
+                                {"label": "cat", "description": "small domesticated feline"},
+                                {"label": "dog", "description": "domesticated canine companion"},
+                            ],
+                            "concepts": [
+                                {"label": "fish", "description": "aquatic companion animal"},
+                            ],
+                        }
+                    )
+                )
+
+            return SimpleNamespace(output_text="{}")
 
     def __init__(self):
         self.responses = self.Responses()
@@ -125,6 +204,72 @@ class GraphServiceTests(TestCase):
 
         self.assertEqual(payload["model_metadata"]["threshold"], 0.42)
         self.assertEqual(payload["model_metadata"]["weight_curve"], "square")
+
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_seed_list_interpretation_preserves_labels_and_ai_metadata(self, _client):
+        owner = User.objects.create_user(username="seed-owner", password="test-pass")
+
+        concept_map = create_map_draft_from_seed(owner, seed="cat, dog, fish")
+
+        labels = [record["label"] for record in concept_map.draft_node_records]
+        self.assertEqual(labels, ["cat", "dog", "fish"])
+        self.assertEqual(concept_map.draft_title, "Pet Companions")
+        self.assertEqual(concept_map.draft_model_metadata["input_type"], "list")
+        self.assertEqual(concept_map.draft_model_metadata["relationship_mode"], "broad")
+        self.assertEqual(concept_map.draft_node_records[1]["description"], "domesticated canine companion")
+
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_seed_set_description_generates_ai_elements(self, _client):
+        owner = User.objects.create_user(username="set-owner", password="test-pass")
+
+        concept_map = create_map_draft_from_seed(owner, seed="pet animals")
+
+        self.assertEqual(concept_map.draft_title, "Pet Animal Field")
+        self.assertEqual(concept_map.draft_model_metadata["input_type"], "set_description")
+        self.assertEqual(
+            {record["source_type"] for record in concept_map.draft_node_records},
+            {"ai_expanded"},
+        )
+        self.assertEqual(concept_map.draft_graph_json["meta"]["node_count"], 3)
+
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_regenerate_draft_from_edited_elements(self, _client):
+        owner = User.objects.create_user(username="edit-owner", password="test-pass")
+        concept_map = create_map_draft(owner, title="Old", raw_input="cat\ndog", expand=False)
+        terms = terms_from_element_payload(
+            ["cat", "dog", "hamster"],
+            ["old cat", "old dog", ""],
+            ["user", "user", "user"],
+        )
+
+        update_map_draft_from_terms(concept_map, terms=terms, relationship_mode="balanced")
+
+        labels = [record["label"] for record in concept_map.draft_node_records]
+        self.assertEqual(labels, ["cat", "dog", "hamster"])
+        self.assertEqual(concept_map.draft_title, "Edited Pet Map")
+        self.assertEqual(concept_map.draft_model_metadata["relationship_mode"], "balanced")
+        self.assertEqual(concept_map.draft_node_records[2]["description"], "hamster description")
+
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_expand_with_ai_adds_elements_before_regeneration(self, _client):
+        owner = User.objects.create_user(username="expand-owner", password="test-pass")
+        concept_map = create_map_draft(owner, title="Old", raw_input="cat\ndog", expand=False)
+        terms = [
+            ConceptTerm("cat", "cat", "user", "small domesticated feline"),
+            ConceptTerm("dog", "dog", "user", "domesticated canine companion"),
+        ]
+
+        update_map_draft_from_terms(
+            concept_map,
+            terms=terms,
+            relationship_mode="clustered",
+            expand_with_ai=True,
+        )
+
+        labels = [record["label"] for record in concept_map.draft_node_records]
+        self.assertEqual(labels, ["cat", "dog", "fish"])
+        self.assertTrue(concept_map.draft_expand)
+        self.assertEqual(concept_map.draft_node_records[2]["source_type"], "ai_expanded")
 
 
 class PublishVersioningTests(TestCase):
@@ -242,6 +387,20 @@ class MapApiTests(TestCase):
         self.assertEqual(fork_response.status_code, 200)
         self.assertTrue(ConceptMap.objects.get(public_id=fork_response.json()["public_id"]).draft_graph_json)
 
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_api_create_accepts_seed_payload(self, _client):
+        self.client.force_login(self.owner)
+
+        response = self.client.post(
+            "/api/maps/",
+            data={"seed": "cat, dog, fish"},
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["title"], "Pet Companions")
+        self.assertEqual(response.json()["meta"]["input_type"], "list")
+
     @patch("maps.services._openai_client", return_value=FakeOpenAI())
     def test_private_draft_hidden_from_non_owner(self, _client):
         concept_map = create_map_draft(
@@ -273,11 +432,24 @@ class TemplateSmokeTests(TestCase):
         response = self.client.get(reverse("maps:index"))
         self.assertContains(response, "Editorial")
         self.assertContains(response, "Map of the Day")
+        self.assertContains(response, "Start a semantic map")
+        self.assertContains(response, 'name="seed"')
 
         MapOfDaySelection.objects.all().delete()
         response = self.client.get(reverse("maps:index"))
         self.assertContains(response, "Latest")
         self.assertContains(response, "Latest Published Artifact")
+
+    def test_new_map_renders_single_seed_textarea(self):
+        self.client.force_login(self.owner)
+
+        response = self.client.get(reverse("maps:new"))
+
+        self.assertContains(response, 'name="seed"')
+        self.assertContains(response, "Map seed")
+        self.assertNotContains(response, 'name="title"')
+        self.assertNotContains(response, 'name="expand"')
+        self.assertNotContains(response, 'name="relationship_mode"')
 
     @patch("maps.services._openai_client", return_value=FakeOpenAI())
     def test_owner_detail_renders_private_draft_state(self, _client):
@@ -288,6 +460,11 @@ class TemplateSmokeTests(TestCase):
 
         self.assertContains(response, "Private Draft")
         self.assertContains(response, "Publish")
+        self.assertContains(response, "Draft Editor")
+        self.assertContains(response, 'name="element_label"')
+        self.assertContains(response, 'name="element_description"')
+        self.assertContains(response, "Expand with AI")
+        self.assertContains(response, "Regenerate Draft")
 
     @patch("maps.services._openai_client", return_value=FakeOpenAI())
     def test_published_version_renders_read_only_fork_action(self, _client):

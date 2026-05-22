@@ -24,6 +24,7 @@ DEFAULT_TOP_K = 4
 DEFAULT_EXPANSION_MIN = 3
 DEFAULT_EXPANSION_MAX = 8
 DEFAULT_RELATIONSHIP_MODE = "clustered"
+DEFAULT_SET_ELEMENT_COUNT = 12
 MAX_FINAL_CONCEPTS = 80
 MIN_CONCEPTS = 2
 
@@ -71,6 +72,14 @@ class ExpansionResult:
     descriptions_by_normalized_label: dict[str, str]
 
 
+@dataclass(frozen=True)
+class SeedInterpretation:
+    input_type: str
+    title: str
+    relationship_mode: str
+    terms: list[ConceptTerm]
+
+
 def normalize_label(value: str) -> str:
     return " ".join(value.strip().split()).casefold()
 
@@ -79,13 +88,21 @@ def display_label(value: str) -> str:
     return " ".join(value.strip().split())
 
 
+def clean_label(value: str) -> str:
+    return display_label(value)[:180]
+
+
+def clean_description(value: str) -> str:
+    return display_label(value)[:240]
+
+
 def parse_concepts(raw_input: str) -> list[ConceptTerm]:
     parts = re.split(r"[\n,]+", raw_input or "")
     seen: set[str] = set()
     concepts: list[ConceptTerm] = []
 
     for part in parts:
-        label = display_label(part)
+        label = clean_label(part)
         if not label:
             continue
         normalized = normalize_label(label)
@@ -105,6 +122,13 @@ def parse_concepts(raw_input: str) -> list[ConceptTerm]:
     if len(concepts) > MAX_FINAL_CONCEPTS:
         raise GraphInputError(f"Use {MAX_FINAL_CONCEPTS} or fewer unique concepts.")
     return concepts
+
+
+def validate_term_count(terms: list[ConceptTerm]) -> None:
+    if len(terms) < MIN_CONCEPTS:
+        raise GraphInputError("Use at least two unique elements.")
+    if len(terms) > MAX_FINAL_CONCEPTS:
+        raise GraphInputError(f"Use {MAX_FINAL_CONCEPTS} or fewer unique elements.")
 
 
 def dedupe_terms(terms: list[ConceptTerm]) -> list[ConceptTerm]:
@@ -143,6 +167,205 @@ def _openai_client():
     from openai import OpenAI
 
     return OpenAI(api_key=api_key)
+
+
+def interpret_seed(seed: str, client: Any | None = None) -> SeedInterpretation:
+    seed = (seed or "").strip()
+    if not seed:
+        raise GraphInputError("Describe a set or enter at least two concepts.")
+
+    client = client or _openai_client()
+    response = client.responses.create(
+        model=getattr(settings, "OPENAI_EXPANSION_MODEL", "gpt-5-mini"),
+        instructions=(
+            "Interpret a user's map creation input for a semantic network draft. "
+            "Classify the input as either an explicit concept list or a set description. "
+            "If it is a list, preserve the user's concept labels exactly and provide concise descriptions. "
+            f"If it is a set description, generate about {DEFAULT_SET_ELEMENT_COUNT} representative elements. "
+            "Choose the best relationship_mode from clustered, balanced, or broad. "
+            "Return only concise, concrete map elements."
+        ),
+        input=json.dumps(
+            {
+                "seed": seed,
+                "target_set_element_count": DEFAULT_SET_ELEMENT_COUNT,
+                "min_elements": MIN_CONCEPTS,
+                "max_elements": MAX_FINAL_CONCEPTS,
+                "relationship_modes": list(RELATIONSHIP_MODES.keys()),
+            },
+            ensure_ascii=False,
+        ),
+        max_output_tokens=2500,
+        reasoning={"effort": "minimal"},
+        store=False,
+        text={
+            "verbosity": "low",
+            "format": {
+                "type": "json_schema",
+                "name": "map_seed_interpretation",
+                "strict": True,
+                "schema": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["input_type", "title", "relationship_mode", "elements"],
+                    "properties": {
+                        "input_type": {
+                            "type": "string",
+                            "enum": ["list", "set_description"],
+                        },
+                        "title": {"type": "string"},
+                        "relationship_mode": {
+                            "type": "string",
+                            "enum": list(RELATIONSHIP_MODES.keys()),
+                        },
+                        "elements": {
+                            "type": "array",
+                            "items": _concept_schema(),
+                        },
+                    },
+                },
+            },
+        },
+    )
+    payload = _load_expansion_json(getattr(response, "output_text", "") or "")
+    if not isinstance(payload, dict):
+        payload = {}
+
+    input_type = normalize_label(str(payload.get("input_type") or ""))
+    if input_type not in {"list", "set_description"}:
+        input_type = "list" if _seed_looks_like_list(seed) else "set_description"
+
+    entries = _coerce_entry_list(payload.get("elements") or payload.get("concepts") or [])
+    if input_type == "list":
+        terms = _terms_from_seed_list(seed, entries)
+    else:
+        terms = _terms_from_entries(entries, source_type=ConceptNode.SOURCE_AI_EXPANDED)
+        if len(terms) < MIN_CONCEPTS:
+            try:
+                terms = _terms_from_seed_list(seed, entries)
+                input_type = "list"
+            except GraphInputError:
+                pass
+
+    validate_term_count(terms)
+    title = normalize_title(str(payload.get("title") or ""))
+    if title == DEFAULT_TITLE:
+        title = fallback_title_from_terms(terms)
+    return SeedInterpretation(
+        input_type=input_type,
+        title=title,
+        relationship_mode=normalize_relationship_mode(str(payload.get("relationship_mode") or "")),
+        terms=terms,
+    )
+
+
+def _seed_looks_like_list(seed: str) -> bool:
+    return len([part for part in re.split(r"[\n,;]+", seed) if display_label(part)]) >= MIN_CONCEPTS
+
+
+def _terms_from_seed_list(seed: str, entries: list[Any]) -> list[ConceptTerm]:
+    descriptions = _descriptions_from_entries(entries)
+    try:
+        parsed_terms = parse_concepts(seed)
+    except GraphInputError:
+        parsed_terms = _terms_from_entries(entries, source_type=ConceptNode.SOURCE_USER)
+
+    return [
+        replace(term, description=descriptions.get(term.normalized_label, term.description))
+        for term in parsed_terms
+    ]
+
+
+def _terms_from_entries(entries: list[Any], *, source_type: str) -> list[ConceptTerm]:
+    terms: list[ConceptTerm] = []
+    for entry in entries:
+        label = clean_label(_entry_label(entry))
+        if not label:
+            continue
+        terms.append(
+            ConceptTerm(
+                label=label,
+                normalized_label=normalize_label(label),
+                source_type=normalize_source_type(source_type),
+                description=clean_description(_entry_description(entry)),
+            )
+        )
+    return dedupe_terms(terms)
+
+
+def _descriptions_from_entries(entries: list[Any]) -> dict[str, str]:
+    descriptions = {}
+    for entry in entries:
+        label = clean_label(_entry_label(entry))
+        description = clean_description(_entry_description(entry))
+        if label and description:
+            descriptions[normalize_label(label)] = description
+    return descriptions
+
+
+def describe_terms_context(
+    terms: list[ConceptTerm],
+    *,
+    relationship_mode: str = DEFAULT_RELATIONSHIP_MODE,
+    client: Any | None = None,
+) -> tuple[str, list[ConceptTerm]]:
+    validate_term_count(dedupe_terms(terms))
+    client = client or _openai_client()
+    response = client.responses.create(
+        model=getattr(settings, "OPENAI_EXPANSION_MODEL", "gpt-5-mini"),
+        instructions=(
+            "Prepare an editable semantic network draft from a fixed element list. "
+            "Do not add, remove, rename, or reorder elements. "
+            "Generate a concise map title and short dictionary-style descriptions for each element. "
+            "Use the selected relationship mode only as context for the title and descriptions."
+        ),
+        input=json.dumps(
+            {
+                "relationship_mode": normalize_relationship_mode(relationship_mode),
+                "elements": [
+                    {"label": term.label, "description": term.description}
+                    for term in terms
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        max_output_tokens=2200,
+        reasoning={"effort": "minimal"},
+        store=False,
+        text={
+            "verbosity": "low",
+            "format": {
+                "type": "json_schema",
+                "name": "draft_element_descriptions",
+                "strict": True,
+                "schema": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["title", "elements"],
+                    "properties": {
+                        "title": {"type": "string"},
+                        "elements": {
+                            "type": "array",
+                            "items": _concept_schema(),
+                        },
+                    },
+                },
+            },
+        },
+    )
+    payload = _load_expansion_json(getattr(response, "output_text", "") or "")
+    if not isinstance(payload, dict):
+        payload = {}
+
+    descriptions = _descriptions_from_entries(_coerce_entry_list(payload.get("elements") or []))
+    described_terms = [
+        replace(term, description=descriptions.get(term.normalized_label, term.description))
+        for term in terms
+    ]
+    title = normalize_title(str(payload.get("title") or ""))
+    if title == DEFAULT_TITLE:
+        title = fallback_title_from_terms(described_terms)
+    return title, described_terms
 
 
 def expand_concepts(user_terms: list[ConceptTerm], client: Any | None = None) -> list[ConceptTerm]:
@@ -337,6 +560,52 @@ def apply_descriptions(
     return described_terms
 
 
+def normalize_source_type(value: str | None) -> str:
+    if value == ConceptNode.SOURCE_AI_EXPANDED:
+        return ConceptNode.SOURCE_AI_EXPANDED
+    return ConceptNode.SOURCE_USER
+
+
+def terms_from_element_payload(
+    labels: list[str],
+    descriptions: list[str] | None = None,
+    source_types: list[str] | None = None,
+) -> list[ConceptTerm]:
+    descriptions = descriptions or []
+    source_types = source_types or []
+    terms: list[ConceptTerm] = []
+    for index, raw_label in enumerate(labels):
+        label = clean_label(raw_label)
+        if not label:
+            continue
+        description = clean_description(descriptions[index]) if index < len(descriptions) else ""
+        source_type = normalize_source_type(source_types[index]) if index < len(source_types) else ConceptNode.SOURCE_USER
+        terms.append(
+            ConceptTerm(
+                label=label,
+                normalized_label=normalize_label(label),
+                source_type=source_type,
+                description=description,
+            )
+        )
+    terms = dedupe_terms(terms)
+    validate_term_count(terms)
+    return terms
+
+
+def raw_input_from_terms(terms: list[ConceptTerm]) -> str:
+    return "\n".join(term.label for term in terms)
+
+
+def fallback_title_from_terms(terms: list[ConceptTerm]) -> str:
+    labels = [term.label for term in terms[:3]]
+    if not labels:
+        return DEFAULT_TITLE
+    if len(labels) == 1:
+        return normalize_title(f"{labels[0]} Map")
+    return normalize_title(f"{', '.join(labels)} Map")
+
+
 def cosine_similarity(a: list[float], b: list[float]) -> float:
     if len(a) != len(b) or not a:
         raise GraphInputError("Embedding vectors must have matching dimensions.")
@@ -360,17 +629,45 @@ def generate_graph_payload(
     openai_client = client or _openai_client()
     terms = user_terms
     mode = normalize_relationship_mode(relationship_mode)
-    mode_settings = relationship_mode_settings(mode)
-    descriptions_by_normalized_label: dict[str, str] = {}
 
     if expand:
         expansion = expand_concept_context(user_terms, client=openai_client)
         expanded_terms = expansion.expanded_terms
-        descriptions_by_normalized_label = expansion.descriptions_by_normalized_label
-        user_terms = apply_descriptions(user_terms, descriptions_by_normalized_label)
+        user_terms = apply_descriptions(user_terms, expansion.descriptions_by_normalized_label)
         terms = dedupe_terms(user_terms + expanded_terms)
         if len(terms) > MAX_FINAL_CONCEPTS:
             terms = terms[:MAX_FINAL_CONCEPTS]
+
+    return generate_graph_payload_from_terms(
+        terms,
+        title=title,
+        raw_input=raw_input,
+        relationship_mode=mode,
+        input_count=len(user_terms),
+        expanded_count=max(0, len(terms) - len(user_terms)),
+        expansion_model_used=expand,
+        client=openai_client,
+    )
+
+
+def generate_graph_payload_from_terms(
+    terms: list[ConceptTerm],
+    *,
+    title: str,
+    raw_input: str,
+    relationship_mode: str = DEFAULT_RELATIONSHIP_MODE,
+    input_count: int | None = None,
+    expanded_count: int = 0,
+    expansion_model_used: bool = False,
+    input_type: str = "",
+    generation_source: str = "",
+    client: Any | None = None,
+) -> dict[str, Any]:
+    terms = dedupe_terms(terms)
+    validate_term_count(terms)
+    openai_client = client or _openai_client()
+    mode = normalize_relationship_mode(relationship_mode)
+    mode_settings = relationship_mode_settings(mode)
 
     embeddings = embed_terms(terms, client=openai_client)
     if len(embeddings) != len(terms):
@@ -393,25 +690,28 @@ def generate_graph_payload(
 
     model_metadata = {
         "embedding_model": getattr(settings, "OPENAI_EMBEDDING_MODEL", "text-embedding-3-small"),
-        "expansion_model": getattr(settings, "OPENAI_EXPANSION_MODEL", "gpt-5-mini") if expand else "",
+        "expansion_model": getattr(settings, "OPENAI_EXPANSION_MODEL", "gpt-5-mini") if expansion_model_used else "",
+        "generation_model": getattr(settings, "OPENAI_EXPANSION_MODEL", "gpt-5-mini") if generation_source else "",
         "relationship_mode": mode,
         "relationship_mode_label": mode_settings["label"],
         "threshold": mode_settings["threshold"],
         "top_k": mode_settings["top_k"],
         "weight_curve": mode_settings["weight_curve"],
-        "input_count": len(user_terms),
-        "expanded_count": max(0, len(terms) - len(user_terms)),
+        "input_count": len(terms) if input_count is None else input_count,
+        "expanded_count": expanded_count,
         "final_count": len(terms),
-        "described_count": len(
-            [term for term in terms if descriptions_by_normalized_label.get(term.normalized_label)]
-        ),
+        "described_count": len([term for term in terms if term.description]),
     }
+    if input_type:
+        model_metadata["input_type"] = input_type
+    if generation_source:
+        model_metadata["generation_source"] = generation_source
     graph_json["meta"].update(model_metadata)
 
     return {
         "title": normalize_title(title),
         "raw_input": raw_input,
-        "expand": expand,
+        "expand": expansion_model_used,
         "model_metadata": model_metadata,
         "graph_json": graph_json,
         "node_records": node_records,
@@ -573,6 +873,43 @@ def normalize_title(title: str) -> str:
 
 
 @transaction.atomic
+def create_map_draft_from_seed(owner, *, seed: str) -> ConceptMap:
+    draft = generate_seed_draft(seed)
+    return ConceptMap.objects.create(
+        owner=owner,
+        draft_title=draft["title"],
+        draft_raw_input=draft["raw_input"],
+        draft_expand=draft["expand"],
+        draft_model_metadata=draft["model_metadata"],
+        draft_graph_json=draft["graph_json"],
+        draft_node_records=draft["node_records"],
+        draft_edge_records=draft["edge_records"],
+        draft_updated_at=timezone.now(),
+    )
+
+
+def generate_seed_draft(seed: str, client: Any | None = None) -> dict[str, Any]:
+    openai_client = client or _openai_client()
+    interpretation = interpret_seed(seed, client=openai_client)
+    source_input_count = len(
+        [term for term in interpretation.terms if term.source_type == ConceptNode.SOURCE_USER]
+    )
+    expanded_count = max(0, len(interpretation.terms) - source_input_count)
+    return generate_graph_payload_from_terms(
+        interpretation.terms,
+        title=interpretation.title,
+        raw_input=seed,
+        relationship_mode=interpretation.relationship_mode,
+        input_count=source_input_count,
+        expanded_count=expanded_count,
+        expansion_model_used=expanded_count > 0,
+        input_type=interpretation.input_type,
+        generation_source="ai_seed",
+        client=openai_client,
+    )
+
+
+@transaction.atomic
 def create_map_draft(
     owner,
     *,
@@ -598,6 +935,93 @@ def create_map_draft(
         draft_edge_records=draft["edge_records"],
         draft_updated_at=timezone.now(),
     )
+
+
+@transaction.atomic
+def update_map_draft_from_seed(concept_map: ConceptMap, *, seed: str) -> ConceptMap:
+    draft = generate_seed_draft(seed)
+    concept_map.draft_title = draft["title"]
+    concept_map.draft_raw_input = draft["raw_input"]
+    concept_map.draft_expand = draft["expand"]
+    concept_map.draft_model_metadata = draft["model_metadata"]
+    concept_map.draft_graph_json = draft["graph_json"]
+    concept_map.draft_node_records = draft["node_records"]
+    concept_map.draft_edge_records = draft["edge_records"]
+    concept_map.draft_updated_at = timezone.now()
+    concept_map.save(
+        update_fields=[
+            "draft_title",
+            "draft_raw_input",
+            "draft_expand",
+            "draft_model_metadata",
+            "draft_graph_json",
+            "draft_node_records",
+            "draft_edge_records",
+            "draft_updated_at",
+            "updated_at",
+        ]
+    )
+    return concept_map
+
+
+@transaction.atomic
+def update_map_draft_from_terms(
+    concept_map: ConceptMap,
+    *,
+    terms: list[ConceptTerm],
+    relationship_mode: str = DEFAULT_RELATIONSHIP_MODE,
+    expand_with_ai: bool = False,
+) -> ConceptMap:
+    openai_client = _openai_client()
+    terms = dedupe_terms(terms)
+    validate_term_count(terms)
+    expanded_count = 0
+
+    if expand_with_ai and len(terms) < MAX_FINAL_CONCEPTS:
+        expansion = expand_concept_context(terms, client=openai_client)
+        terms = apply_descriptions(terms, expansion.descriptions_by_normalized_label)
+        before_count = len(terms)
+        terms = dedupe_terms(terms + expansion.expanded_terms)
+        if len(terms) > MAX_FINAL_CONCEPTS:
+            terms = terms[:MAX_FINAL_CONCEPTS]
+        expanded_count = max(0, len(terms) - before_count)
+
+    mode = normalize_relationship_mode(relationship_mode)
+    title, described_terms = describe_terms_context(terms, relationship_mode=mode, client=openai_client)
+    draft = generate_graph_payload_from_terms(
+        described_terms,
+        title=title,
+        raw_input=raw_input_from_terms(described_terms),
+        relationship_mode=mode,
+        input_count=max(0, len(described_terms) - expanded_count),
+        expanded_count=expanded_count,
+        expansion_model_used=expand_with_ai,
+        input_type="list",
+        generation_source="draft_sidebar",
+        client=openai_client,
+    )
+    concept_map.draft_title = draft["title"]
+    concept_map.draft_raw_input = draft["raw_input"]
+    concept_map.draft_expand = expand_with_ai
+    concept_map.draft_model_metadata = draft["model_metadata"]
+    concept_map.draft_graph_json = draft["graph_json"]
+    concept_map.draft_node_records = draft["node_records"]
+    concept_map.draft_edge_records = draft["edge_records"]
+    concept_map.draft_updated_at = timezone.now()
+    concept_map.save(
+        update_fields=[
+            "draft_title",
+            "draft_raw_input",
+            "draft_expand",
+            "draft_model_metadata",
+            "draft_graph_json",
+            "draft_node_records",
+            "draft_edge_records",
+            "draft_updated_at",
+            "updated_at",
+        ]
+    )
+    return concept_map
 
 
 @transaction.atomic

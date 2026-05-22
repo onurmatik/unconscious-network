@@ -63,93 +63,210 @@
       </div>
     {% endif %}
 
-    <div class="detail-graph-shell rounded border border-ink/10 bg-white">
-      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-ink/10 px-4 py-3 text-sm">
-        <div class="flex flex-wrap items-center gap-4 text-ink/70">
-          <span class="inline-flex items-center gap-2"><i data-lucide="share-2"></i>{% if showing_draft %}Private URL{% else %}Shareable map{% endif %}</span>
-          {% if version %}
-            <a class="underline decoration-ink/25 underline-offset-4 hover:decoration-ink" href="{% url 'maps:version' concept_map.public_id version.version_number %}">Permanent v{{ version.version_number }} URL</a>
-          {% endif %}
-        </div>
-        <div class="flex items-center gap-4">
-          <label class="flex items-center gap-3">
-            <span class="text-ink/65">Similarity</span>
-            <input data-edge-filter="detail-graph" class="h-2 w-36 accent-moss" type="range" min="0" max="1" step="0.01" value="{{ graph_payload.meta.threshold|default:'0.35' }}">
-          </label>
-          <button data-fit-graph="detail-graph" class="inline-flex items-center gap-2 rounded border border-ink/15 bg-white px-3 py-2 hover:border-ink/35" type="button">
-            <i data-lucide="maximize"></i>
-            Fit
-          </button>
-        </div>
-      </div>
-      {{ graph_payload|json_script:"detail-graph-data" }}
-      <div id="detail-graph" class="min-h-[570px]" data-network-graph data-graph-source="detail-graph-data" data-node-detail="node-detail"></div>
-    </div>
-
-    <div class="mt-8 grid gap-8 lg:grid-cols-[1fr_340px]">
-      {% if is_owner %}
-        <section id="editor" class="border-t border-ink/10 pt-6">
-          <p class="text-sm font-medium uppercase tracking-[0.18em] text-coral">Editor</p>
-          <h2 class="mt-2 text-2xl font-semibold">Private draft</h2>
-          <form method="post" action="{% url 'maps:update_draft' concept_map.public_id %}" class="mt-5 space-y-4">
+    {% if is_owner %}
+      <div class="mt-6 grid gap-6 lg:grid-cols-[360px_1fr]">
+        <aside id="editor" class="rounded border border-ink/10 bg-white p-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto">
+          <p class="text-sm font-medium uppercase tracking-[0.18em] text-coral">Draft Editor</p>
+          <h2 class="mt-2 text-2xl font-semibold">Elements</h2>
+          <form method="post" action="{% url 'maps:update_draft' concept_map.public_id %}" class="mt-5 space-y-5">
             {% csrf_token %}
+            <div data-draft-elements class="space-y-3">
+              {% for element in draft_elements %}
+                <div data-element-row class="rounded-lg border border-ink/10 bg-paper p-3">
+                  <div class="mb-2 flex items-start justify-between gap-2">
+                    <label class="sr-only" for="element-label-{{ forloop.counter }}">Element label</label>
+                    <input id="element-label-{{ forloop.counter }}" name="element_label" value="{{ element.label }}" class="min-w-0 flex-1 rounded border border-ink/15 bg-white px-3 py-2 text-sm font-medium outline-none focus:border-moss" maxlength="180" placeholder="Element label">
+                    <button type="button" data-remove-element class="grid h-9 w-9 shrink-0 place-items-center rounded border border-ink/10 bg-white text-ink/55 hover:border-coral/40 hover:text-coral" aria-label="Delete element">
+                      <i data-lucide="trash-2"></i>
+                    </button>
+                  </div>
+                  <label class="sr-only" for="element-description-{{ forloop.counter }}">Element description</label>
+                  <textarea id="element-description-{{ forloop.counter }}" name="element_description" rows="3" class="w-full resize-y rounded border border-ink/15 bg-white px-3 py-2 text-sm leading-5 outline-none focus:border-moss" placeholder="Short description">{{ element.description }}</textarea>
+                  <input type="hidden" name="element_source_type" value="{{ element.source_type }}">
+                  <p class="mt-2 text-xs text-ink/45">{% if element.source_type == "ai_expanded" %}AI expanded{% else %}User provided{% endif %}</p>
+                </div>
+              {% empty %}
+                <div data-element-row class="rounded-lg border border-ink/10 bg-paper p-3">
+                  <div class="mb-2 flex items-start justify-between gap-2">
+                    <label class="sr-only">Element label</label>
+                    <input name="element_label" class="min-w-0 flex-1 rounded border border-ink/15 bg-white px-3 py-2 text-sm font-medium outline-none focus:border-moss" maxlength="180" placeholder="Element label">
+                    <button type="button" data-remove-element class="grid h-9 w-9 shrink-0 place-items-center rounded border border-ink/10 bg-white text-ink/55 hover:border-coral/40 hover:text-coral" aria-label="Delete element">
+                      <i data-lucide="trash-2"></i>
+                    </button>
+                  </div>
+                  <label class="sr-only">Element description</label>
+                  <textarea name="element_description" rows="3" class="w-full resize-y rounded border border-ink/15 bg-white px-3 py-2 text-sm leading-5 outline-none focus:border-moss" placeholder="Short description"></textarea>
+                  <input type="hidden" name="element_source_type" value="user">
+                  <p class="mt-2 text-xs text-ink/45">User provided</p>
+                </div>
+              {% endfor %}
+            </div>
+
+            <div class="flex flex-wrap gap-2">
+              <button type="button" data-add-element class="inline-flex items-center gap-2 rounded border border-ink/15 bg-white px-3 py-2 text-sm font-medium hover:border-ink/35">
+                <i data-lucide="plus"></i>
+                Add
+              </button>
+              <button name="draft_action" value="expand" class="inline-flex items-center gap-2 rounded border border-ink/15 bg-white px-3 py-2 text-sm font-medium hover:border-ink/35" type="submit">
+                <i data-lucide="sparkles"></i>
+                Expand with AI
+              </button>
+            </div>
+
             <div>
-              <label class="mb-2 block text-sm font-medium" for="title">Title</label>
-              <input id="title" name="title" value="{{ draft_title }}" class="w-full rounded border border-ink/15 bg-white px-4 py-3 outline-none focus:border-moss" maxlength="180">
+              <label class="mb-2 block text-sm font-medium" for="relationship_mode">Relationship type</label>
+              <select id="relationship_mode" name="relationship_mode" class="w-full rounded border border-ink/15 bg-white px-3 py-2 text-sm outline-none focus:border-moss">
+                {% for option in relationship_mode_options %}
+                  <option value="{{ option.value }}" {% if option.value == draft_relationship_mode %}selected{% endif %}>{{ option.label }}</option>
+                {% endfor %}
+              </select>
             </div>
-            <div>
-              <label class="mb-2 block text-sm font-medium" for="concepts">Concepts</label>
-              <textarea id="concepts" name="concepts" rows="9" class="w-full rounded border border-ink/15 bg-white px-4 py-3 leading-6 outline-none focus:border-moss">{{ draft_raw_input }}</textarea>
-            </div>
-            <div class="grid gap-4 sm:grid-cols-2">
-              <label class="flex items-center gap-3 text-sm">
-                <input type="checkbox" name="expand" class="h-5 w-5 rounded accent-moss" {% if draft_expand %}checked{% endif %}>
-                <span>Enable AI expansion</span>
-              </label>
-              <div>
-                <label class="mb-2 block text-sm font-medium" for="relationship_mode">Relationship shape</label>
-                <select id="relationship_mode" name="relationship_mode" class="w-full rounded border border-ink/15 bg-white px-3 py-2 text-sm outline-none focus:border-moss">
-                  {% for option in relationship_mode_options %}
-                    <option value="{{ option.value }}" {% if option.value == draft_relationship_mode %}selected{% endif %}>{{ option.label }}</option>
-                  {% endfor %}
-                </select>
-              </div>
-            </div>
-            <button class="inline-flex items-center gap-2 rounded bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-ink/90" type="submit">
+
+            <button name="draft_action" value="regenerate" class="inline-flex w-full items-center justify-center gap-2 rounded bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-ink/90" type="submit">
               <i data-lucide="refresh-cw"></i>
               Regenerate Draft
             </button>
           </form>
-        </section>
-      {% else %}
+        </aside>
+
+        <div class="min-w-0 space-y-6">
+          <div class="detail-graph-shell rounded border border-ink/10 bg-white">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-ink/10 px-4 py-3 text-sm">
+              <div class="flex flex-wrap items-center gap-4 text-ink/70">
+                <span class="inline-flex items-center gap-2"><i data-lucide="share-2"></i>{% if showing_draft %}Private URL{% else %}Shareable map{% endif %}</span>
+                {% if version %}
+                  <a class="underline decoration-ink/25 underline-offset-4 hover:decoration-ink" href="{% url 'maps:version' concept_map.public_id version.version_number %}">Permanent v{{ version.version_number }} URL</a>
+                {% endif %}
+              </div>
+              <div class="flex items-center gap-4">
+                <label class="flex items-center gap-3">
+                  <span class="text-ink/65">Similarity</span>
+                  <input data-edge-filter="detail-graph" class="h-2 w-36 accent-moss" type="range" min="0" max="1" step="0.01" value="{{ graph_payload.meta.threshold|default:'0.35' }}">
+                </label>
+                <button data-fit-graph="detail-graph" class="inline-flex items-center gap-2 rounded border border-ink/15 bg-white px-3 py-2 hover:border-ink/35" type="button">
+                  <i data-lucide="maximize"></i>
+                  Fit
+                </button>
+              </div>
+            </div>
+            {{ graph_payload|json_script:"detail-graph-data" }}
+            <div id="detail-graph" class="min-h-[570px]" data-network-graph data-graph-source="detail-graph-data" data-node-detail="node-detail"></div>
+          </div>
+
+          <div class="grid gap-6 lg:grid-cols-[1fr_300px]">
+            <div>
+              <p class="text-sm font-medium uppercase tracking-[0.18em] text-moss">Node Detail</p>
+              <div id="node-detail" class="mt-3 rounded border border-ink/10 bg-white p-4 text-sm text-ink/70">
+                Select a node to inspect its source and relationship count.
+              </div>
+            </div>
+            <div>
+              <p class="text-sm font-medium uppercase tracking-[0.18em] text-gold">Versions</p>
+              <div class="mt-3 space-y-2">
+                {% for item in version_history %}
+                  <a class="flex items-center justify-between rounded border border-ink/10 bg-white px-3 py-2 text-sm hover:border-ink/30" href="{% url 'maps:version' concept_map.public_id item.version_number %}">
+                    <span>Version {{ item.version_number }}</span>
+                    <span class="text-ink/55">{{ item.published_at|date:"M j, Y" }}</span>
+                  </a>
+                {% empty %}
+                  <p class="text-sm text-ink/65">No published versions yet.</p>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    {% else %}
+      <div class="detail-graph-shell rounded border border-ink/10 bg-white">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-ink/10 px-4 py-3 text-sm">
+          <div class="flex flex-wrap items-center gap-4 text-ink/70">
+            <span class="inline-flex items-center gap-2"><i data-lucide="share-2"></i>{% if showing_draft %}Private URL{% else %}Shareable map{% endif %}</span>
+            {% if version %}
+              <a class="underline decoration-ink/25 underline-offset-4 hover:decoration-ink" href="{% url 'maps:version' concept_map.public_id version.version_number %}">Permanent v{{ version.version_number }} URL</a>
+            {% endif %}
+          </div>
+          <div class="flex items-center gap-4">
+            <label class="flex items-center gap-3">
+              <span class="text-ink/65">Similarity</span>
+              <input data-edge-filter="detail-graph" class="h-2 w-36 accent-moss" type="range" min="0" max="1" step="0.01" value="{{ graph_payload.meta.threshold|default:'0.35' }}">
+            </label>
+            <button data-fit-graph="detail-graph" class="inline-flex items-center gap-2 rounded border border-ink/15 bg-white px-3 py-2 hover:border-ink/35" type="button">
+              <i data-lucide="maximize"></i>
+              Fit
+            </button>
+          </div>
+        </div>
+        {{ graph_payload|json_script:"detail-graph-data" }}
+        <div id="detail-graph" class="min-h-[570px]" data-network-graph data-graph-source="detail-graph-data" data-node-detail="node-detail"></div>
+      </div>
+
+      <div class="mt-8 grid gap-8 lg:grid-cols-[1fr_340px]">
         <section class="border-t border-ink/10 pt-6">
           <p class="text-sm font-medium uppercase tracking-[0.18em] text-cobalt">Read-only</p>
           <h2 class="mt-2 text-2xl font-semibold">Snapshot interpretation</h2>
           <p class="mt-3 text-sm leading-6 text-ink/70">Clusters, distances, and edge weights describe this version as published. To build on it, fork the version into your own private draft.</p>
         </section>
-      {% endif %}
 
-      <aside class="space-y-6 border-t border-ink/10 pt-6 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
-        <div>
-          <p class="text-sm font-medium uppercase tracking-[0.18em] text-moss">Node Detail</p>
-          <div id="node-detail" class="mt-3 rounded border border-ink/10 bg-white p-4 text-sm text-ink/70">
-            Select a node to inspect its source and relationship count.
+        <aside class="space-y-6 border-t border-ink/10 pt-6 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
+          <div>
+            <p class="text-sm font-medium uppercase tracking-[0.18em] text-moss">Node Detail</p>
+            <div id="node-detail" class="mt-3 rounded border border-ink/10 bg-white p-4 text-sm text-ink/70">
+              Select a node to inspect its source and relationship count.
+            </div>
           </div>
-        </div>
-        <div>
-          <p class="text-sm font-medium uppercase tracking-[0.18em] text-gold">Versions</p>
-          <div class="mt-3 space-y-2">
-            {% for item in version_history %}
-              <a class="flex items-center justify-between rounded border border-ink/10 bg-white px-3 py-2 text-sm hover:border-ink/30" href="{% url 'maps:version' concept_map.public_id item.version_number %}">
-                <span>Version {{ item.version_number }}</span>
-                <span class="text-ink/55">{{ item.published_at|date:"M j, Y" }}</span>
-              </a>
-            {% empty %}
-              <p class="text-sm text-ink/65">No published versions yet.</p>
-            {% endfor %}
+          <div>
+            <p class="text-sm font-medium uppercase tracking-[0.18em] text-gold">Versions</p>
+            <div class="mt-3 space-y-2">
+              {% for item in version_history %}
+                <a class="flex items-center justify-between rounded border border-ink/10 bg-white px-3 py-2 text-sm hover:border-ink/30" href="{% url 'maps:version' concept_map.public_id item.version_number %}">
+                  <span>Version {{ item.version_number }}</span>
+                  <span class="text-ink/55">{{ item.published_at|date:"M j, Y" }}</span>
+                </a>
+              {% empty %}
+                <p class="text-sm text-ink/65">No published versions yet.</p>
+              {% endfor %}
+            </div>
           </div>
-        </div>
-      </aside>
-    </div>
+        </aside>
+      </div>
+    {% endif %}
+
+    <script>
+      window.addEventListener('DOMContentLoaded', () => {
+        const list = document.querySelector('[data-draft-elements]');
+        const addButton = document.querySelector('[data-add-element]');
+        if (!list || !addButton) return;
+
+        const rowTemplate = `
+          <div data-element-row class="rounded-lg border border-ink/10 bg-paper p-3">
+            <div class="mb-2 flex items-start justify-between gap-2">
+              <label class="sr-only">Element label</label>
+              <input name="element_label" class="min-w-0 flex-1 rounded border border-ink/15 bg-white px-3 py-2 text-sm font-medium outline-none focus:border-moss" maxlength="180" placeholder="Element label">
+              <button type="button" data-remove-element class="grid h-9 w-9 shrink-0 place-items-center rounded border border-ink/10 bg-white text-ink/55 hover:border-coral/40 hover:text-coral" aria-label="Delete element">
+                <i data-lucide="trash-2"></i>
+              </button>
+            </div>
+            <label class="sr-only">Element description</label>
+            <textarea name="element_description" rows="3" class="w-full resize-y rounded border border-ink/15 bg-white px-3 py-2 text-sm leading-5 outline-none focus:border-moss" placeholder="Short description"></textarea>
+            <input type="hidden" name="element_source_type" value="user">
+            <p class="mt-2 text-xs text-ink/45">User provided</p>
+          </div>
+        `;
+
+        addButton.addEventListener('click', () => {
+          list.insertAdjacentHTML('beforeend', rowTemplate);
+          if (window.lucide) window.lucide.createIcons();
+          const inputs = list.querySelectorAll('input[name="element_label"]');
+          inputs[inputs.length - 1]?.focus();
+        });
+
+        list.addEventListener('click', (event) => {
+          const button = event.target.closest('[data-remove-element]');
+          if (!button) return;
+          const row = button.closest('[data-element-row]');
+          if (row) row.remove();
+        });
+      });
+    </script>
   </section>
 {% endblock %}

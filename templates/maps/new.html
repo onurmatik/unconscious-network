@@ -6,31 +6,13 @@
   <section class="mx-auto max-w-4xl px-5 py-10">
     <p class="mb-2 text-sm font-medium uppercase tracking-[0.18em] text-moss">Private Draft</p>
     <h1 class="text-4xl font-semibold tracking-normal">Generate a semantic network</h1>
-    <p class="mt-3 max-w-2xl text-ink/70">Enter concepts separated by new lines or commas. Publish only when the generated graph is ready to become public.</p>
+    <p class="mt-3 max-w-2xl text-ink/70">Enter a concept list or describe a set. AI will choose the title, descriptions, and relationship shape for the first draft.</p>
 
     <form method="post" class="mt-8 space-y-6">
       {% csrf_token %}
       <div>
-        <label class="mb-2 block text-sm font-medium" for="title">Title</label>
-        <input id="title" name="title" value="{{ title }}" class="w-full rounded border border-ink/15 bg-white px-4 py-3 outline-none focus:border-moss" maxlength="180" placeholder="Dream symbols and urban memory">
-      </div>
-      <div>
-        <label class="mb-2 block text-sm font-medium" for="concepts">Concepts</label>
-        <textarea id="concepts" name="concepts" rows="11" class="w-full rounded border border-ink/15 bg-white px-4 py-3 leading-6 outline-none focus:border-moss" placeholder="memory&#10;city&#10;ritual&#10;shadow">{{ concepts }}</textarea>
-      </div>
-      <div class="grid gap-4 sm:grid-cols-2">
-        <label class="flex items-center gap-3 text-sm">
-          <input type="checkbox" name="expand" class="h-5 w-5 rounded accent-moss" {% if expand %}checked{% endif %}>
-          <span>Enable AI expansion</span>
-        </label>
-        <div>
-          <label class="mb-2 block text-sm font-medium" for="relationship_mode">Relationship shape</label>
-          <select id="relationship_mode" name="relationship_mode" class="w-full rounded border border-ink/15 bg-white px-3 py-2 text-sm outline-none focus:border-moss">
-            {% for option in relationship_mode_options %}
-              <option value="{{ option.value }}" {% if option.value == relationship_mode %}selected{% endif %}>{{ option.label }}</option>
-            {% endfor %}
-          </select>
-        </div>
+        <label class="mb-2 block text-sm font-medium" for="seed">Map seed</label>
+        <textarea id="seed" name="seed" rows="11" class="w-full rounded border border-ink/15 bg-white px-4 py-3 leading-6 outline-none focus:border-moss" placeholder="cat, dog, fish&#10;&#10;or&#10;&#10;pet animals">{{ seed }}</textarea>
       </div>
       <div class="flex flex-wrap gap-3">
         <button class="inline-flex items-center gap-2 rounded bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-ink/90" type="submit">
