@@ -10,14 +10,18 @@ from django.utils import timezone
 from .models import ConceptMap, ConceptMapVersion, MapOfDaySelection
 from .services import (
     ConceptTerm,
+    EXPANSION_MODE_CONTEXTUAL_HYBRID,
     GraphInputError,
     build_distance_records,
     build_edge_records,
+    build_node_records,
     cosine_similarity,
     create_map_draft,
+    create_map_draft_from_sets,
     create_map_draft_from_seed,
     fork_version,
     generate_graph_payload,
+    generate_graph_payload_from_terms,
     map_of_day_version,
     parse_concepts,
     publish_map,
@@ -43,6 +47,15 @@ class FakeOpenAI:
             "city": [0.0, 1.0, 0.0],
             "ritual": [0.0, 0.92, 0.08],
             "machine": [0.0, 0.0, 1.0],
+            "cat": [1.0, 0.0, 0.0],
+            "dog": [0.92, 0.08, 0.0],
+            "fish": [0.75, 0.2, 0.05],
+            "hamster": [0.88, 0.12, 0.0],
+            "freedom": [1.0, 0.0, 0.0],
+            "authority": [0.0, 1.0, 0.0],
+            "liberty": [0.98, 0.02, 0.0],
+            "revolution": [0.74, 0.24, 0.02],
+            "law": [0.25, 0.75, 0.0],
         }
 
         def __init__(self):
@@ -69,17 +82,44 @@ class SeedOpenAI(FakeOpenAI):
 
             if schema_name == "map_seed_interpretation":
                 seed = payload.get("seed", "")
+                if seed == "freedom":
+                    return SimpleNamespace(
+                        output_text=json.dumps(
+                            {
+                                "input_mode": "single_concept",
+                                "title": "Freedom Field",
+                                "relationship_mode": "clustered",
+                                "elements": [
+                                    {
+                                        "label": "liberty",
+                                        "description": "political and personal freedom from domination",
+                                        "relation_type": "semantic_neighbor",
+                                    },
+                                    {
+                                        "label": "revolution",
+                                        "description": "collective uprising against constraint",
+                                        "relation_type": "cultural_historical",
+                                    },
+                                    {
+                                        "label": "law",
+                                        "description": "formal order that both protects and limits freedom",
+                                        "relation_type": "contrast",
+                                    },
+                                ],
+                            }
+                        )
+                    )
                 if seed == "pet animals":
                     return SimpleNamespace(
                         output_text=json.dumps(
                             {
-                                "input_type": "set_description",
+                                "input_mode": "single_concept",
                                 "title": "Pet Animal Field",
                                 "relationship_mode": "clustered",
                                 "elements": [
-                                    {"label": "cat", "description": "small domesticated feline"},
-                                    {"label": "dog", "description": "domesticated canine companion"},
-                                    {"label": "fish", "description": "aquatic companion animal"},
+                                    {"label": "cat", "description": "small domesticated feline", "relation_type": "semantic_neighbor"},
+                                    {"label": "dog", "description": "domesticated canine companion", "relation_type": "semantic_neighbor"},
+                                    {"label": "fish", "description": "aquatic companion animal", "relation_type": "semantic_neighbor"},
                                 ],
                             }
                         )
@@ -87,13 +127,13 @@ class SeedOpenAI(FakeOpenAI):
                 return SimpleNamespace(
                     output_text=json.dumps(
                         {
-                            "input_type": "list",
+                            "input_mode": "concept_list",
                             "title": "Pet Companions",
                             "relationship_mode": "broad",
                             "elements": [
-                                {"label": "cat", "description": "small domesticated feline"},
-                                {"label": "dog", "description": "domesticated canine companion"},
-                                {"label": "fish", "description": "aquatic companion animal"},
+                                {"label": "cat", "description": "small domesticated feline", "relation_type": "semantic_neighbor"},
+                                {"label": "dog", "description": "domesticated canine companion", "relation_type": "semantic_neighbor"},
+                                {"label": "fish", "description": "aquatic companion animal", "relation_type": "semantic_neighbor"},
                             ],
                         }
                     )
@@ -122,8 +162,18 @@ class SeedOpenAI(FakeOpenAI):
                                 {"label": "dog", "description": "domesticated canine companion"},
                             ],
                             "concepts": [
-                                {"label": "fish", "description": "aquatic companion animal"},
+                                {"label": "fish", "description": "aquatic companion animal", "relation_type": "semantic_neighbor"},
                             ],
+                        }
+                    )
+                )
+
+            if schema_name == "anchor_context":
+                return SimpleNamespace(
+                    output_text=json.dumps(
+                        {
+                            "label": payload.get("anchor", "freedom"),
+                            "description": f"{payload.get('anchor', 'freedom')} as a contextual reference concept",
                         }
                     )
                 )
@@ -171,6 +221,44 @@ class GraphServiceTests(TestCase):
         )
         self.assertAlmostEqual(diagonal_distance["similarity"], 0.707107)
         self.assertAlmostEqual(diagonal_distance["distance"], 0.292893)
+
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_single_concept_seed_uses_contextual_hybrid_expansion(self, _client):
+        owner = User.objects.create_user(username="freedom-owner", password="test-pass")
+
+        concept_map = create_map_draft_from_seed(owner, seed="freedom")
+
+        labels = [record["label"] for record in concept_map.draft_node_records]
+        self.assertEqual(labels, ["liberty", "revolution", "law"])
+        self.assertEqual(concept_map.draft_model_metadata["input_mode"], "single_concept")
+        self.assertEqual(concept_map.draft_model_metadata["expansion_mode"], EXPANSION_MODE_CONTEXTUAL_HYBRID)
+        self.assertEqual(concept_map.draft_model_metadata["input_count"], 1)
+        self.assertEqual(concept_map.draft_node_records[0]["relation_type"], "semantic_neighbor")
+        self.assertEqual(concept_map.draft_node_records[1]["relation_type"], "cultural_historical")
+        self.assertNotIn("anchor_layout", concept_map.draft_graph_json["meta"])
+
+    def test_anchor_overlay_scores_nodes_without_changing_layout_model(self):
+        terms = [
+            ConceptTerm("liberty", "liberty", "user", "freedom from domination"),
+            ConceptTerm("authority", "authority", "user", "legitimate power over others"),
+            ConceptTerm("law", "law", "user", "formal order"),
+        ]
+
+        payload = generate_graph_payload_from_terms(
+            terms,
+            title="Anchor Test",
+            raw_input="liberty\nauthority\nlaw",
+            anchor="freedom",
+            client=SeedOpenAI(),
+        )
+
+        nodes = payload["graph_json"]["nodes"]
+        self.assertEqual(payload["graph_json"]["meta"]["layout_model"], "all_pair_cosine_distance")
+        self.assertNotIn("anchor_layout", payload["graph_json"]["meta"])
+        self.assertEqual(payload["graph_json"]["meta"]["anchor"]["label"], "freedom")
+        self.assertEqual(nodes[0]["anchor_rank"], 1)
+        self.assertLess(nodes[1]["anchor_score"], nodes[0]["anchor_score"])
+        self.assertNotIn("layout_role", nodes[0])
 
     def test_generate_graph_expands_and_dedupes_ai_terms(self):
         payload = generate_graph_payload(
@@ -230,6 +318,28 @@ class GraphServiceTests(TestCase):
         self.assertEqual(payload["model_metadata"]["threshold"], 0.42)
         self.assertEqual(payload["model_metadata"]["weight_curve"], "square")
 
+    @patch("maps.services._openai_client", return_value=FakeOpenAI())
+    def test_legacy_multi_set_draft_stores_set_metadata_without_anchor_layout(self, _client):
+        owner = User.objects.create_user(username="multi-owner", password="test-pass")
+
+        concept_map = create_map_draft_from_sets(
+            owner,
+            sets=[
+                {"label": "Figures", "items": "memory\ndream"},
+                {"label": "Anchors", "items": "city\nritual"},
+            ],
+        )
+
+        self.assertEqual(concept_map.draft_model_metadata["map_mode"], "multi_set")
+        self.assertEqual(concept_map.draft_model_metadata["layout_model"], "all_pair_cosine_distance")
+        self.assertNotIn("anchor_layout", concept_map.draft_model_metadata)
+        self.assertEqual([item["label"] for item in concept_map.draft_model_metadata["sets"]], ["Figures", "Anchors"])
+        self.assertEqual(concept_map.draft_graph_json["meta"]["distance_count"], 6)
+        self.assertEqual(concept_map.draft_graph_json["meta"]["layout_model"], "all_pair_cosine_distance")
+        self.assertNotIn("layout_role", concept_map.draft_graph_json["nodes"][0])
+        self.assertEqual(concept_map.draft_graph_json["nodes"][0]["set_label"], "Figures")
+        self.assertEqual(concept_map.draft_node_records[2]["projection_metadata"]["set_label"], "Anchors")
+
     @patch("maps.services._openai_client", return_value=SeedOpenAI())
     def test_seed_list_interpretation_preserves_labels_and_ai_metadata(self, _client):
         owner = User.objects.create_user(username="seed-owner", password="test-pass")
@@ -239,7 +349,7 @@ class GraphServiceTests(TestCase):
         labels = [record["label"] for record in concept_map.draft_node_records]
         self.assertEqual(labels, ["cat", "dog", "fish"])
         self.assertEqual(concept_map.draft_title, "Pet Companions")
-        self.assertEqual(concept_map.draft_model_metadata["input_type"], "list")
+        self.assertEqual(concept_map.draft_model_metadata["input_mode"], "concept_list")
         self.assertEqual(concept_map.draft_model_metadata["relationship_mode"], "broad")
         self.assertEqual(concept_map.draft_node_records[1]["description"], "domesticated canine companion")
 
@@ -250,7 +360,7 @@ class GraphServiceTests(TestCase):
         concept_map = create_map_draft_from_seed(owner, seed="pet animals")
 
         self.assertEqual(concept_map.draft_title, "Pet Animal Field")
-        self.assertEqual(concept_map.draft_model_metadata["input_type"], "set_description")
+        self.assertEqual(concept_map.draft_model_metadata["input_mode"], "single_concept")
         self.assertEqual(
             {record["source_type"] for record in concept_map.draft_node_records},
             {"ai_expanded"},
@@ -377,6 +487,32 @@ class PublishVersioningTests(TestCase):
         self.assertEqual(forked.draft_graph_json["meta"]["node_count"], version.graph_json["meta"]["node_count"])
 
     @patch("maps.services._openai_client", return_value=FakeOpenAI())
+    def test_publish_fork_and_remove_preserve_multi_set_metadata(self, _client):
+        concept_map = create_map_draft_from_sets(
+            self.owner,
+            sets=[
+                {"label": "Figures", "items": "memory\ndream"},
+                {"label": "Anchors", "items": "city\nritual"},
+            ],
+        )
+        version = publish_map(concept_map)
+
+        self.assertEqual(version.graph_json["meta"]["map_mode"], "multi_set")
+        self.assertEqual(version.nodes.order_by("id").first().projection_metadata["set_label"], "Figures")
+
+        forked = fork_version(version, self.other)
+        self.assertEqual(forked.draft_graph_json["nodes"][0]["set_label"], "Figures")
+        self.assertEqual(forked.draft_node_records[2]["set_label"], "Anchors")
+
+        with patch("maps.services._openai_client", side_effect=AssertionError("OpenAI should not be called")):
+            remove_map_draft_element(forked, element_index=1)
+
+        forked.refresh_from_db()
+        self.assertEqual(forked.draft_graph_json["meta"]["map_mode"], "multi_set")
+        self.assertEqual(forked.draft_graph_json["nodes"][0]["set_label"], "Figures")
+        self.assertEqual(forked.draft_graph_json["nodes"][1]["set_label"], "Anchors")
+
+    @patch("maps.services._openai_client", return_value=FakeOpenAI())
     def test_map_of_day_uses_editorial_selection_then_fallback(self, _client):
         first_map = create_map_draft(self.owner, title="Editorial", raw_input="memory\ndream", expand=False)
         first_version = publish_map(first_map)
@@ -455,7 +591,23 @@ class MapApiTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["title"], "Pet Companions")
-        self.assertEqual(response.json()["meta"]["input_type"], "list")
+        self.assertEqual(response.json()["meta"]["input_mode"], "concept_list")
+
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_api_create_accepts_optional_anchor_payload(self, _client):
+        self.client.force_login(self.owner)
+
+        response = self.client.post(
+            "/api/maps/",
+            data={"seed": "cat, dog, fish", "anchor": "freedom"},
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["meta"]["anchor"]["label"], "freedom")
+        self.assertIn("anchor_similarity", payload["graph"]["nodes"][0])
+        self.assertNotIn("anchor_layout", payload["graph"]["meta"])
 
     @patch("maps.services._openai_client", return_value=SeedOpenAI())
     def test_api_updates_draft_items_without_page_refresh_contract(self, _client):
@@ -474,6 +626,50 @@ class MapApiTests(TestCase):
         self.assertEqual([node["label"] for node in payload["graph"]["nodes"]], ["cat", "dog", "hamster"])
         self.assertEqual(payload["graph"]["nodes"][0]["description"], "cat description")
         self.assertTrue(payload["has_unpublished_changes"])
+
+    @patch("maps.services._openai_client", return_value=FakeOpenAI())
+    def test_api_normalizes_legacy_set_create_payload_to_single_set(self, _client):
+        self.client.force_login(self.owner)
+
+        response = self.client.post(
+            "/api/maps/",
+            data={
+                "sets": [
+                    {"label": "Genres", "items": "memory\ndream"},
+                    {"label": "Anchors", "items": "city\nritual"},
+                ]
+            },
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual([node["label"] for node in payload["graph"]["nodes"]], ["memory", "dream", "city", "ritual"])
+        self.assertNotIn("map_mode", payload["graph"]["meta"])
+        self.assertNotIn("set_label", payload["graph"]["nodes"][0])
+
+    @patch("maps.services._openai_client", return_value=FakeOpenAI())
+    def test_api_normalizes_legacy_set_update_payload_to_single_set(self, _client):
+        self.client.force_login(self.owner)
+        concept_map = create_map_draft(self.owner, title="Existing", raw_input="memory\ndream", expand=False)
+
+        response = self.client.patch(
+            f"/api/maps/{concept_map.public_id}/draft/items/",
+            data={
+                "sets": [
+                    {"label": "Current map", "items": "memory\ndream"},
+                    {"label": "Anchors", "items": "city\nmachine"},
+                ]
+            },
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual([node["label"] for node in payload["graph"]["nodes"]], ["memory", "dream", "city", "machine"])
+        self.assertNotIn("map_mode", payload["graph"]["meta"])
+        self.assertNotIn("set_label", payload["graph"]["nodes"][1])
+        self.assertEqual(payload["graph"]["meta"]["distance_count"], 6)
 
     @patch("maps.services._openai_client", return_value=SeedOpenAI())
     def test_api_deletes_draft_item_without_regeneration(self, _client):
@@ -557,11 +753,44 @@ class TemplateSmokeTests(TestCase):
 
         response = self.client.get(reverse("maps:new"))
 
+        self.assertContains(response, "My Maps")
+        self.assertContains(response, reverse("maps:my_maps"))
         self.assertContains(response, 'name="seed"')
+        self.assertContains(response, 'name="anchor"')
         self.assertContains(response, "Map seed")
+        self.assertNotContains(response, "Multiple sets")
+        self.assertNotContains(response, 'name="set_label"')
+        self.assertNotContains(response, 'name="set_items"')
         self.assertNotContains(response, 'name="title"')
         self.assertNotContains(response, 'name="expand"')
         self.assertNotContains(response, 'name="relationship_mode"')
+
+    def test_my_maps_requires_login(self):
+        response = self.client.get(reverse("maps:my_maps"))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("login"), response["Location"])
+
+    @patch("maps.services._openai_client", return_value=FakeOpenAI())
+    def test_my_maps_renders_owned_drafts_and_published_maps(self, _client):
+        other = User.objects.create_user(username="other", password="test-pass")
+        private_draft = create_map_draft(self.owner, title="Private Draft", raw_input="memory\ndream", expand=False)
+        published_map = create_map_draft(self.owner, title="Public Map", raw_input="city\nritual", expand=False)
+        version = publish_map(published_map)
+        create_map_draft(other, title="Other Map", raw_input="machine\nmyth", expand=False)
+        self.client.force_login(self.owner)
+
+        response = self.client.get(reverse("maps:my_maps"))
+
+        self.assertContains(response, "My Maps")
+        self.assertContains(response, "Private Draft")
+        self.assertContains(response, "Private draft")
+        self.assertContains(response, "Public Map")
+        self.assertContains(response, "Published")
+        self.assertContains(response, f"Public v{version.version_number}")
+        self.assertContains(response, reverse("maps:detail", args=[private_draft.public_id]))
+        self.assertContains(response, reverse("maps:version", args=[published_map.public_id, version.version_number]))
+        self.assertNotContains(response, "Other Map")
 
     @patch("maps.services._openai_client", return_value=FakeOpenAI())
     def test_owner_detail_renders_private_draft_state(self, _client):
@@ -574,6 +803,9 @@ class TemplateSmokeTests(TestCase):
         self.assertContains(response, "Publish")
         self.assertContains(response, "Draft Items")
         self.assertContains(response, "Manage items")
+        self.assertContains(response, 'name="anchor"')
+        self.assertContains(response, "Anchor concept")
+        self.assertNotContains(response, "Add set")
         self.assertContains(response, 'name="title"')
         self.assertContains(response, 'data-title-form')
         self.assertContains(response, 'data-title-input')
@@ -581,6 +813,7 @@ class TemplateSmokeTests(TestCase):
         self.assertContains(response, 'name="items_text"')
         self.assertContains(response, 'value="remove_element"')
         self.assertContains(response, 'data-open-items-modal')
+        self.assertNotContains(response, 'data-open-set-modal')
         self.assertContains(response, 'data-items-modal')
         self.assertContains(response, 'role="dialog"')
         self.assertContains(response, 'data-close-items-modal')
@@ -594,7 +827,7 @@ class TemplateSmokeTests(TestCase):
         self.assertNotContains(response, "You have unpublished draft changes")
         self.assertNotContains(response, "Node Detail")
         self.assertNotContains(response, "Versions")
-        self.assertNotContains(response, "<details")
+        self.assertContains(response, 'class="profile-menu relative"')
         self.assertNotContains(response, 'name="element_label"')
         self.assertNotContains(response, 'name="element_description"')
         self.assertContains(response, "Expand with AI")
@@ -603,6 +836,28 @@ class TemplateSmokeTests(TestCase):
         self.assertNotContains(response, "Regenerate Draft")
         self.assertNotContains(response, 'name="relationship_mode"')
         self.assertNotContains(response, "data-edge-filter")
+
+    @patch("maps.services._openai_client", return_value=FakeOpenAI())
+    def test_owner_detail_hides_multi_set_editor_for_legacy_multi_set_draft(self, _client):
+        self.client.force_login(self.owner)
+        concept_map = create_map_draft_from_sets(
+            self.owner,
+            sets=[
+                {"label": "Figures", "items": "memory\ndream"},
+                {"label": "Anchors", "items": "city\nritual"},
+            ],
+        )
+
+        response = self.client.get(reverse("maps:detail", args=[concept_map.public_id]))
+
+        self.assertContains(response, 'data-items-mode="single"')
+        self.assertNotContains(response, 'name="set_label"')
+        self.assertNotContains(response, 'name="set_items"')
+        self.assertContains(response, "Figures")
+        self.assertContains(response, "Anchors")
+        self.assertNotContains(response, "Add set")
+        self.assertContains(response, "Expand with AI")
+        self.assertContains(response, "data-expand-button")
 
     @patch("maps.services._openai_client", return_value=SeedOpenAI())
     def test_owner_detail_includes_descriptions_for_node_popovers(self, _client):

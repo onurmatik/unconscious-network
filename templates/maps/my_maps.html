@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+
+{% block title %}My Maps | unconscious.network{% endblock %}
+
+{% block content %}
+  <section class="w-full px-5 py-8 md:px-6">
+    <div class="mb-6 flex flex-col gap-4 border-b border-stone-200 pb-5 md:flex-row md:items-end md:justify-between">
+      <div>
+        <p class="mb-2 text-sm font-medium uppercase tracking-[0.18em] text-moss">Workspace</p>
+        <h1 class="font-serif text-4xl text-stone-900">My Maps</h1>
+      </div>
+      <a class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-stone-900 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-stone-800 md:w-auto" href="{% url 'maps:new' %}">
+        <i data-lucide="plus"></i>
+        Create Map
+      </a>
+    </div>
+
+    {% if owned_maps %}
+      <div class="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-[0_2px_8px_rgba(0,0,0,0.03)]">
+        {% for concept_map in owned_maps %}
+          <article class="flex flex-col gap-4 border-b border-stone-100 px-4 py-4 last:border-b-0 md:flex-row md:items-center md:justify-between md:px-5">
+            <div class="flex min-w-0 gap-3">
+              <div class="grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-stone-200 bg-stone-50 text-stone-500">
+                <i data-lucide="network"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="mb-1 flex flex-wrap items-center gap-2">
+                  {% if concept_map.latest_published_version %}
+                    {% if concept_map.has_unpublished_changes %}
+                      <span class="rounded border border-gold/30 bg-gold/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.16em] text-amber-700">Draft changes</span>
+                    {% else %}
+                      <span class="rounded border border-moss/25 bg-moss/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.16em] text-teal-700">Published</span>
+                    {% endif %}
+                  {% else %}
+                    <span class="rounded border border-coral/20 bg-coral/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.16em] text-coral">Private draft</span>
+                  {% endif %}
+                  {% if concept_map.forked_from_version %}
+                    <span class="rounded border border-cobalt/20 bg-cobalt/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.16em] text-cobalt">Fork</span>
+                  {% endif %}
+                </div>
+                <h2 class="truncate font-serif text-2xl text-stone-900">{{ concept_map.current_title }}</h2>
+                <div class="mt-1 flex flex-wrap items-center gap-2 text-sm text-stone-500">
+                  {% if concept_map.latest_published_version %}
+                    <span>v{{ concept_map.latest_published_version.version_number }}</span>
+                    <span class="h-1 w-1 rounded-full bg-stone-300"></span>
+                  {% endif %}
+                  {% if concept_map.has_unpublished_changes or not concept_map.latest_published_version %}
+                    <span>{{ concept_map.draft_graph_json.meta.node_count|default:"0" }} concepts</span>
+                  {% else %}
+                    <span>{{ concept_map.latest_published_version.graph_json.meta.node_count|default:"0" }} concepts</span>
+                  {% endif %}
+                  <span class="h-1 w-1 rounded-full bg-stone-300"></span>
+                  <span>Updated {{ concept_map.updated_at|date:"M j, Y" }}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex shrink-0 flex-col gap-2 sm:flex-row">
+              <a class="inline-flex items-center justify-center gap-2 rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-stone-800" href="{% url 'maps:detail' concept_map.public_id %}">
+                <i data-lucide="square-pen"></i>
+                Open Editor
+              </a>
+              {% if concept_map.latest_published_version %}
+                <a class="inline-flex items-center justify-center gap-2 rounded-lg border border-stone-200 bg-white px-4 py-2 text-sm font-medium text-stone-700 transition-colors hover:border-stone-300 hover:bg-stone-50" href="{% url 'maps:version' concept_map.public_id concept_map.latest_published_version.version_number %}">
+                  <i data-lucide="eye"></i>
+                  Public v{{ concept_map.latest_published_version.version_number }}
+                </a>
+              {% endif %}
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="grid min-h-[360px] place-items-center rounded-xl border border-stone-200 bg-white px-6 text-center shadow-[0_2px_8px_rgba(0,0,0,0.03)]">
+        <div>
+          <i data-lucide="folder-open" class="mx-auto mb-4 h-8 w-8 text-stone-400"></i>
+          <h2 class="font-serif text-3xl text-stone-900">No maps yet</h2>
+          <a class="mt-6 inline-flex items-center justify-center gap-2 rounded-lg bg-stone-900 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-stone-800" href="{% url 'maps:new' %}">
+            <i data-lucide="sparkles"></i>
+            Generate Draft
+          </a>
+        </div>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

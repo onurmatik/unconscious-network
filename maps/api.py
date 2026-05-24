@@ -3,6 +3,7 @@ from uuid import UUID
 from django.shortcuts import get_object_or_404
 from ninja import NinjaAPI, Schema
 from ninja.errors import HttpError
+from pydantic import Field
 
 from .models import ConceptMap, ConceptMapVersion
 from .services import (
@@ -27,17 +28,26 @@ from .services import (
 )
 
 
+class MapSetIn(Schema):
+    label: str = ""
+    items: str = ""
+
+
 class MapDraftIn(Schema):
     seed: str = ""
     title: str = ""
     concepts: str = ""
+    anchor: str | None = None
     expand: bool = False
     relationship_mode: str = DEFAULT_RELATIONSHIP_MODE
+    sets: list[MapSetIn] = Field(default_factory=list)
 
 
 class DraftItemsIn(Schema):
-    items: str
+    items: str = ""
+    anchor: str | None = None
     expand: bool = False
+    sets: list[MapSetIn] = Field(default_factory=list)
 
 
 class DraftTitleIn(Schema):
@@ -76,17 +86,36 @@ def _draft_relationship_mode(concept_map: ConceptMap, requested_mode: str | None
     )
 
 
+def _set_entries(sets: list[MapSetIn]) -> list[dict[str, str]]:
+    return [{"label": item.label, "items": item.items} for item in sets or []]
+
+
+def _items_from_set_entries(sets: list[MapSetIn]) -> str:
+    return "\n".join(item.items for item in sets or [] if item.items.strip())
+
+
+def _has_set_entries(sets: list[MapSetIn]) -> bool:
+    return any((item.label or item.items).strip() for item in sets or [])
+
+
 @api.post("/maps/")
 def create_map(request, payload: MapDraftIn):
     _require_auth(request)
     try:
-        if payload.seed:
-            concept_map = create_map_draft_from_seed(request.user, seed=payload.seed)
+        if _has_set_entries(payload.sets):
+            concept_map = create_map_draft_from_seed(
+                request.user,
+                seed=_items_from_set_entries(payload.sets),
+                anchor=payload.anchor or "",
+            )
+        elif payload.seed:
+            concept_map = create_map_draft_from_seed(request.user, seed=payload.seed, anchor=payload.anchor or "")
         else:
             concept_map = create_map_draft(
                 request.user,
                 title=payload.title,
                 raw_input=payload.concepts,
+                anchor=payload.anchor or "",
                 expand=payload.expand,
                 relationship_mode=normalize_relationship_mode(payload.relationship_mode),
             )
@@ -100,12 +129,21 @@ def update_draft_items(request, public_id: UUID, payload: DraftItemsIn):
     _require_auth(request)
     concept_map = _owned_map_or_403(public_id, request.user)
     try:
-        concept_map = update_map_draft_from_terms(
-            concept_map,
-            terms=parse_concepts(payload.items),
-            relationship_mode=_draft_relationship_mode(concept_map),
-            expand_with_ai=payload.expand,
-        )
+        if _has_set_entries(payload.sets):
+            concept_map = update_map_draft_from_terms(
+                concept_map,
+                terms=parse_concepts(_items_from_set_entries(payload.sets)),
+                relationship_mode=_draft_relationship_mode(concept_map),
+                anchor=payload.anchor,
+            )
+        else:
+            concept_map = update_map_draft_from_terms(
+                concept_map,
+                terms=parse_concepts(payload.items),
+                relationship_mode=_draft_relationship_mode(concept_map),
+                expand_with_ai=payload.expand,
+                anchor=payload.anchor,
+            )
     except (GraphInputError, OpenAISetupError) as exc:
         _handle_generation_error(exc)
     return draft_payload(concept_map, request.user)
@@ -135,8 +173,14 @@ def update_draft(request, public_id: UUID, payload: MapDraftIn):
     _require_auth(request)
     concept_map = _owned_map_or_403(public_id, request.user)
     try:
-        if payload.seed:
-            concept_map = update_map_draft_from_seed(concept_map, seed=payload.seed)
+        if _has_set_entries(payload.sets):
+            concept_map = update_map_draft_from_seed(
+                concept_map,
+                seed=_items_from_set_entries(payload.sets),
+                anchor=payload.anchor,
+            )
+        elif payload.seed:
+            concept_map = update_map_draft_from_seed(concept_map, seed=payload.seed, anchor=payload.anchor)
         else:
             concept_map = update_map_draft(
                 concept_map,
@@ -144,6 +188,7 @@ def update_draft(request, public_id: UUID, payload: MapDraftIn):
                 raw_input=payload.concepts,
                 expand=payload.expand,
                 relationship_mode=normalize_relationship_mode(payload.relationship_mode),
+                anchor=payload.anchor,
             )
     except (GraphInputError, OpenAISetupError) as exc:
         _handle_generation_error(exc)

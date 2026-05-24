@@ -52,16 +52,33 @@ def index(request):
 
 
 @login_required
+def my_maps(request):
+    owned_maps = (
+        ConceptMap.objects.filter(owner=request.user)
+        .select_related(
+            "latest_published_version",
+            "forked_from_version",
+            "forked_from_version__concept_map",
+        )
+        .order_by("-updated_at")
+    )
+    return render(request, "maps/my_maps.html", {"owned_maps": owned_maps})
+
+
+@login_required
 def new_map(request):
     context = {
         "seed": "",
+        "anchor": "",
     }
     if request.method == "POST":
         context["seed"] = request.POST.get("seed", "")
+        context["anchor"] = request.POST.get("anchor", "")
         try:
             concept_map = create_map_draft_from_seed(
                 request.user,
                 seed=context["seed"],
+                anchor=context["anchor"],
             )
         except (GraphInputError, OpenAISetupError) as exc:
             messages.error(request, str(exc))
@@ -118,6 +135,9 @@ def detail(request, public_id: UUID):
             "draft_raw_input": concept_map.draft_raw_input,
             "draft_elements": draft_elements(concept_map),
             "draft_items_text": draft_items_text(concept_map),
+            "draft_sets": draft_sets(concept_map),
+            "draft_is_multi_set": draft_is_multi_set(concept_map),
+            "draft_anchor": draft_anchor_label(concept_map),
             "draft_expand": concept_map.draft_expand,
         },
     )
@@ -153,6 +173,9 @@ def version_detail(request, public_id: UUID, version_number: int):
             "draft_raw_input": concept_map.draft_raw_input,
             "draft_elements": draft_elements(concept_map),
             "draft_items_text": draft_items_text(concept_map),
+            "draft_sets": draft_sets(concept_map),
+            "draft_is_multi_set": draft_is_multi_set(concept_map),
+            "draft_anchor": draft_anchor_label(concept_map),
             "draft_expand": concept_map.draft_expand,
             "permalink_view": True,
         },
@@ -178,17 +201,25 @@ def update_draft(request, public_id: UUID):
         elif action in {"regenerate", "expand"} or request.POST.getlist("element_label"):
             if "items_text" in request.POST:
                 terms = parse_concepts(request.POST.get("items_text", ""))
+                update_map_draft_from_terms(
+                    concept_map,
+                    terms=terms,
+                    relationship_mode=_draft_relationship_mode(concept_map, request.POST.get("relationship_mode")),
+                    expand_with_ai=action == "expand",
+                    anchor=request.POST.get("anchor", ""),
+                )
             else:
                 terms = terms_from_element_payload(
                     request.POST.getlist("element_label"),
                     source_types=request.POST.getlist("element_source_type"),
                 )
-            update_map_draft_from_terms(
-                concept_map,
-                terms=terms,
-                relationship_mode=_draft_relationship_mode(concept_map, request.POST.get("relationship_mode")),
-                expand_with_ai=action == "expand",
-            )
+                update_map_draft_from_terms(
+                    concept_map,
+                    terms=terms,
+                    relationship_mode=_draft_relationship_mode(concept_map, request.POST.get("relationship_mode")),
+                    expand_with_ai=action == "expand",
+                    anchor=request.POST.get("anchor", ""),
+                )
         else:
             update_map_draft(
                 concept_map,
@@ -196,6 +227,7 @@ def update_draft(request, public_id: UUID):
                 raw_input=request.POST.get("concepts", ""),
                 expand=request.POST.get("expand") == "on",
                 relationship_mode=_draft_relationship_mode(concept_map, request.POST.get("relationship_mode")),
+                anchor=request.POST.get("anchor", ""),
             )
     except (GraphInputError, OpenAISetupError) as exc:
         messages.error(request, str(exc))
@@ -252,6 +284,8 @@ def draft_elements(concept_map):
         {
             "index": index,
             "label": record.get("label", ""),
+            "set_label": _record_set_value(record, "set_label"),
+            "set_color": _record_set_value(record, "set_color"),
         }
         for index, record in enumerate(concept_map.draft_node_records)
     ]
@@ -259,3 +293,58 @@ def draft_elements(concept_map):
 
 def draft_items_text(concept_map):
     return "\n".join(record.get("label", "") for record in concept_map.draft_node_records)
+
+
+def draft_is_multi_set(concept_map):
+    return concept_map.draft_model_metadata.get("map_mode") == "multi_set"
+
+
+def draft_anchor_label(concept_map):
+    anchor = concept_map.draft_model_metadata.get("anchor") or {}
+    if isinstance(anchor, dict):
+        return str(anchor.get("label") or "")
+    return ""
+
+
+def draft_sets(concept_map):
+    sets = concept_map.draft_model_metadata.get("sets") or []
+    grouped = []
+    for concept_set in sets:
+        set_id = str(concept_set.get("id") or "")
+        items = [
+            str(record.get("label", "")).strip()
+            for record in concept_map.draft_node_records
+            if _record_set_value(record, "set_id") == set_id and record.get("label")
+        ]
+        grouped.append(
+            {
+                "id": set_id,
+                "label": str(concept_set.get("label") or set_id),
+                "color": str(concept_set.get("color") or ""),
+                "items_text": "\n".join(items),
+            }
+        )
+    return grouped
+
+
+def _set_entries_from_post(post_data):
+    labels = post_data.getlist("set_label")
+    items = post_data.getlist("set_items")
+    if not labels and not items:
+        return [
+            {"label": "Set 1", "items": ""},
+            {"label": "Set 2", "items": ""},
+        ]
+    max_count = max(len(labels), len(items))
+    return [
+        {
+            "label": labels[index] if index < len(labels) else "",
+            "items": items[index] if index < len(items) else "",
+        }
+        for index in range(max_count)
+    ]
+
+
+def _record_set_value(record, key):
+    projection = record.get("projection_metadata") if isinstance(record.get("projection_metadata"), dict) else {}
+    return str(record.get(key) or projection.get(key) or "")

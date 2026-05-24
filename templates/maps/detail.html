@@ -64,6 +64,12 @@
             {% for element in draft_elements %}
               <div class="flex items-center gap-2 py-2.5">
                 <span class="min-w-0 flex-1 truncate text-sm font-medium text-ink/80" title="{{ element.label }}">{{ element.label }}</span>
+                {% if element.set_label %}
+                  <span class="inline-flex max-w-[7rem] shrink-0 items-center gap-1 truncate rounded-full border border-ink/10 bg-paper px-2 py-0.5 text-[10px] font-medium text-ink/55" title="{{ element.set_label }}">
+                    <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background: {{ element.set_color }}"></span>
+                    <span class="truncate">{{ element.set_label }}</span>
+                  </span>
+                {% endif %}
                 <form method="post" action="{% url 'maps:update_draft' concept_map.public_id %}" data-remove-item-form data-delete-url="/api/maps/{{ concept_map.public_id }}/draft/items/{{ element.index }}/">
                   {% csrf_token %}
                   <input type="hidden" name="draft_action" value="remove_element">
@@ -80,10 +86,12 @@
 
           <div class="shrink-0 border-t border-ink/10 bg-paper p-4">
             <p class="mb-3 hidden rounded border px-3 py-2 text-sm" data-editor-status></p>
-            <button class="inline-flex w-full items-center justify-center gap-2 rounded border border-ink/15 bg-white px-4 py-2.5 text-sm font-medium hover:border-ink/35" type="button" data-open-items-modal>
-              <i data-lucide="list-plus"></i>
-              Manage items
-            </button>
+            <div class="grid gap-2">
+              <button class="inline-flex w-full items-center justify-center gap-2 rounded border border-ink/15 bg-white px-4 py-2.5 text-sm font-medium hover:border-ink/35" type="button" data-open-items-modal>
+                <i data-lucide="list-plus"></i>
+                Manage items
+              </button>
+            </div>
           </div>
         </aside>
 
@@ -113,12 +121,16 @@
               </button>
             </div>
 
-            <form method="post" action="{% url 'maps:update_draft' concept_map.public_id %}" class="space-y-4 px-5 py-5" data-items-form>
+            <form method="post" action="{% url 'maps:update_draft' concept_map.public_id %}" class="space-y-4 px-5 py-5" data-items-form data-items-mode="single">
               {% csrf_token %}
               <div>
                 <label class="sr-only" for="items_text">Items</label>
                 <textarea id="items_text" name="items_text" rows="13" class="max-h-[48vh] w-full resize-y rounded border border-ink/15 bg-white px-3 py-2 text-sm leading-6 outline-none focus:border-moss" placeholder="cat&#10;dog&#10;fish">{{ draft_items_text }}</textarea>
                 <p class="mt-2 text-xs text-ink/50">Use one item per line, or separate items with commas.</p>
+              </div>
+              <div>
+                <label class="mb-2 block text-sm font-medium" for="anchor_text">Anchor concept <span class="text-ink/45">(optional)</span></label>
+                <input id="anchor_text" name="anchor" value="{{ draft_anchor }}" autocomplete="off" class="w-full rounded border border-ink/15 bg-white px-3 py-2 text-sm outline-none focus:border-moss" placeholder="freedom">
               </div>
 
               <p class="hidden rounded border px-3 py-2 text-sm" data-modal-status></p>
@@ -128,10 +140,10 @@
                   Cancel
                 </button>
                 <div class="flex flex-col gap-2 sm:flex-row">
-                  <button name="draft_action" value="expand" class="inline-flex items-center justify-center gap-2 rounded border border-ink/15 bg-white px-4 py-2 text-sm font-medium hover:border-ink/35" type="submit">
-                    <i data-lucide="sparkles"></i>
-                    Expand with AI
-                  </button>
+                    <button name="draft_action" value="expand" class="inline-flex items-center justify-center gap-2 rounded border border-ink/15 bg-white px-4 py-2 text-sm font-medium hover:border-ink/35" type="submit" data-expand-button>
+                      <i data-lucide="sparkles"></i>
+                      Expand with AI
+                    </button>
                   <button name="draft_action" value="regenerate" class="inline-flex items-center justify-center gap-2 rounded bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-ink/90" type="submit">
                     <i data-lucide="save"></i>
                     Save & regenerate
@@ -152,6 +164,8 @@
           const itemCount = editor.querySelector('[data-item-count]');
           const itemsForm = editor.querySelector('[data-items-form]');
           const itemsTextarea = editor.querySelector('textarea[name="items_text"]');
+          const anchorInput = editor.querySelector('input[name="anchor"]');
+          const expandButton = editor.querySelector('[data-expand-button]');
           const statuses = editor.querySelectorAll('[data-editor-status], [data-modal-status]');
           const itemsModal = editor.querySelector('[data-items-modal]');
           const openItemsModalButton = editor.querySelector('[data-open-items-modal]');
@@ -169,6 +183,7 @@
           const csrfToken = editor.querySelector('input[name="csrfmiddlewaretoken"]')?.value || getCookie('csrftoken');
           const focusableSelector = 'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
           let currentItemText = itemsTextarea?.value || '';
+          let currentAnchor = anchorInput?.value || '';
           let currentTitle = titleInput?.value || '';
           let lastFocusedElement = null;
 
@@ -245,11 +260,14 @@
             if (!itemsModal) return;
             lastFocusedElement = document.activeElement;
             if (itemsTextarea) itemsTextarea.value = currentItemText;
+            if (anchorInput) anchorInput.value = currentAnchor;
             editor.querySelectorAll('[data-modal-status]').forEach((status) => status.classList.add('hidden'));
             itemsModal.classList.remove('hidden');
             itemsModal.setAttribute('aria-hidden', 'false');
             document.body.classList.add('overflow-hidden');
-            requestAnimationFrame(() => itemsTextarea?.focus());
+            requestAnimationFrame(() => {
+              itemsTextarea?.focus();
+            });
           }
 
           function closeItemsModal() {
@@ -258,6 +276,7 @@
             itemsModal.setAttribute('aria-hidden', 'true');
             document.body.classList.remove('overflow-hidden');
             if (itemsTextarea) itemsTextarea.value = currentItemText;
+            if (anchorInput) anchorInput.value = currentAnchor;
             if (lastFocusedElement?.focus) lastFocusedElement.focus();
           }
 
@@ -315,8 +334,12 @@
             const nodes = payload.graph?.nodes || [];
             renderItems(nodes);
             currentItemText = nodes.map((node) => node.label).join('\n');
+            currentAnchor = payload.meta?.anchor?.label || payload.graph?.meta?.anchor?.label || '';
             if (itemsTextarea) {
               itemsTextarea.value = currentItemText;
+            }
+            if (anchorInput) {
+              anchorInput.value = currentAnchor;
             }
             setUnpublished(payload.has_unpublished_changes !== false);
           }
@@ -325,16 +348,25 @@
             if (!itemList) return;
             const canDelete = nodes.length > 2;
             if (itemCount) itemCount.textContent = `${nodes.length} total`;
-            itemList.innerHTML = nodes.length ? nodes.map((node, index) => itemRow(node.label, index, canDelete)).join('') : '<p class="py-3 text-sm text-ink/60">No items yet.</p>';
+            itemList.innerHTML = nodes.length ? nodes.map((node, index) => itemRow(node, index, canDelete)).join('') : '<p class="py-3 text-sm text-ink/60">No items yet.</p>';
             if (window.lucide) window.lucide.createIcons();
           }
 
-          function itemRow(label, index, canDelete) {
+          function itemRow(node, index, canDelete) {
+            const label = node.label || '';
             const escapedLabel = escapeHtml(label);
+            const setLabel = node.set_label ? escapeHtml(node.set_label) : '';
+            const setColor = safeColor(node.set_color);
             const publicId = editor.dataset.publicId;
             return `
               <div class="flex items-center gap-2 py-2.5">
                 <span class="min-w-0 flex-1 truncate text-sm font-medium text-ink/80" title="${escapedLabel}">${escapedLabel}</span>
+                ${setLabel ? `
+                  <span class="inline-flex max-w-[7rem] shrink-0 items-center gap-1 truncate rounded-full border border-ink/10 bg-paper px-2 py-0.5 text-[10px] font-medium text-ink/55" title="${setLabel}">
+                    <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:${setColor}"></span>
+                    <span class="truncate">${setLabel}</span>
+                  </span>
+                ` : ''}
                 <form method="post" action="{% url 'maps:update_draft' concept_map.public_id %}" data-remove-item-form data-delete-url="/api/maps/${publicId}/draft/items/${index}/">
                   <input type="hidden" name="draft_action" value="remove_element">
                   <input type="hidden" name="element_index" value="${index}">
@@ -369,6 +401,10 @@
               .replaceAll('>', '&gt;')
               .replaceAll('"', '&quot;')
               .replaceAll("'", '&#039;');
+          }
+
+          function safeColor(value) {
+            return /^#[0-9a-f]{6}$/i.test(String(value || '')) ? value : '#818CF8';
           }
 
           function getCookie(name) {
@@ -436,12 +472,14 @@
               setStatus(action === 'expand' ? 'Expanding with AI...' : 'Saving and regenerating...');
               setBusy(itemsForm, true);
               try {
+                const body = {
+                  items: itemsTextarea?.value || '',
+                  anchor: anchorInput?.value || '',
+                  expand: action === 'expand',
+                };
                 const payload = await requestJson(editor.dataset.draftItemsUrl, {
                   method: 'PATCH',
-                  body: JSON.stringify({
-                    items: itemsTextarea?.value || '',
-                    expand: action === 'expand',
-                  }),
+                  body: JSON.stringify(body),
                 });
                 applyDraft(payload);
                 setStatus(action === 'expand' ? 'Expanded with AI.' : 'Draft regenerated.', 'success');
