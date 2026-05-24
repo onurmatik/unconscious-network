@@ -168,6 +168,20 @@ class SeedOpenAI(FakeOpenAI):
                     )
                 )
 
+            if schema_name == "anchor_suggestions":
+                labels = [item["label"] for item in payload.get("elements", [])]
+                if "liberty" in labels:
+                    suggestions = [
+                        {"label": "authority", "description": "reveals the tension between freedom and constraint"},
+                        {"label": "security", "description": "shows freedom against the desire for safety"},
+                    ]
+                else:
+                    suggestions = [
+                        {"label": "domestication", "description": "compares animals through closeness to human care"},
+                        {"label": "freedom", "description": "compares animals through autonomy and wildness"},
+                    ]
+                return SimpleNamespace(output_text=json.dumps({"suggestions": suggestions}))
+
             if schema_name == "anchor_context":
                 return SimpleNamespace(
                     output_text=json.dumps(
@@ -235,6 +249,10 @@ class GraphServiceTests(TestCase):
         self.assertEqual(concept_map.draft_model_metadata["input_count"], 1)
         self.assertEqual(concept_map.draft_node_records[0]["relation_type"], "semantic_neighbor")
         self.assertEqual(concept_map.draft_node_records[1]["relation_type"], "cultural_historical")
+        self.assertEqual(
+            [suggestion["label"] for suggestion in concept_map.draft_model_metadata["anchor_suggestions"]],
+            ["authority", "security"],
+        )
         self.assertNotIn("anchor_layout", concept_map.draft_graph_json["meta"])
 
     def test_anchor_overlay_scores_nodes_without_changing_layout_model(self):
@@ -256,6 +274,10 @@ class GraphServiceTests(TestCase):
         self.assertEqual(payload["graph_json"]["meta"]["layout_model"], "all_pair_cosine_distance")
         self.assertNotIn("anchor_layout", payload["graph_json"]["meta"])
         self.assertEqual(payload["graph_json"]["meta"]["anchor"]["label"], "freedom")
+        self.assertEqual(
+            [suggestion["label"] for suggestion in payload["graph_json"]["meta"]["anchor_suggestions"]],
+            ["security"],
+        )
         self.assertEqual(nodes[0]["anchor_rank"], 1)
         self.assertLess(nodes[1]["anchor_score"], nodes[0]["anchor_score"])
         self.assertNotIn("layout_role", nodes[0])
@@ -592,6 +614,10 @@ class MapApiTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["title"], "Pet Companions")
         self.assertEqual(response.json()["meta"]["input_mode"], "concept_list")
+        self.assertEqual(
+            [suggestion["label"] for suggestion in response.json()["meta"]["anchor_suggestions"]],
+            ["domestication", "freedom"],
+        )
 
     @patch("maps.services._openai_client", return_value=SeedOpenAI())
     def test_api_create_accepts_optional_anchor_payload(self, _client):
@@ -607,6 +633,7 @@ class MapApiTests(TestCase):
         payload = response.json()
         self.assertEqual(payload["meta"]["anchor"]["label"], "freedom")
         self.assertIn("anchor_similarity", payload["graph"]["nodes"][0])
+        self.assertEqual(payload["meta"]["anchor_suggestions"][0]["label"], "domestication")
         self.assertNotIn("anchor_layout", payload["graph"]["meta"])
 
     @patch("maps.services._openai_client", return_value=SeedOpenAI())
@@ -868,6 +895,9 @@ class TemplateSmokeTests(TestCase):
 
         self.assertContains(response, 'data-node-popover')
         self.assertContains(response, "small domesticated feline")
+        self.assertContains(response, 'data-anchor-suggestions')
+        self.assertContains(response, 'data-anchor-suggestion="domestication"')
+        self.assertContains(response, 'data-anchor-suggestion="freedom"')
 
     @patch("maps.services._openai_client", return_value=FakeOpenAI())
     def test_published_version_renders_read_only_edit_action(self, _client):

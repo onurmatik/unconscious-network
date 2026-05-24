@@ -131,6 +131,14 @@
               <div>
                 <label class="mb-2 block text-sm font-medium" for="anchor_text">Anchor concept <span class="text-ink/45">(optional)</span></label>
                 <input id="anchor_text" name="anchor" value="{{ draft_anchor }}" autocomplete="off" class="w-full rounded border border-ink/15 bg-white px-3 py-2 text-sm outline-none focus:border-moss" placeholder="freedom">
+                <div class="{% if not draft_anchor_suggestions %}hidden {% endif %}mt-3 flex flex-wrap gap-2" data-anchor-suggestions>
+                  {% for suggestion in draft_anchor_suggestions %}
+                    <button class="inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium {% if suggestion.selected %}border-coral/35 bg-coral/10 text-coral{% else %}border-ink/10 bg-paper text-ink/65 hover:border-ink/25 hover:text-ink{% endif %}" type="button" data-anchor-suggestion="{{ suggestion.label }}" title="{{ suggestion.rationale|default:suggestion.label }}">
+                      <i data-lucide="sparkle" class="h-3.5 w-3.5"></i>
+                      <span class="truncate">{{ suggestion.label }}</span>
+                    </button>
+                  {% endfor %}
+                </div>
               </div>
 
               <p class="hidden rounded border px-3 py-2 text-sm" data-modal-status></p>
@@ -165,6 +173,7 @@
           const itemsForm = editor.querySelector('[data-items-form]');
           const itemsTextarea = editor.querySelector('textarea[name="items_text"]');
           const anchorInput = editor.querySelector('input[name="anchor"]');
+          const anchorSuggestions = editor.querySelector('[data-anchor-suggestions]');
           const expandButton = editor.querySelector('[data-expand-button]');
           const statuses = editor.querySelectorAll('[data-editor-status], [data-modal-status]');
           const itemsModal = editor.querySelector('[data-items-modal]');
@@ -341,7 +350,30 @@
             if (anchorInput) {
               anchorInput.value = currentAnchor;
             }
+            renderAnchorSuggestions(payload.meta?.anchor_suggestions || payload.graph?.meta?.anchor_suggestions || []);
             setUnpublished(payload.has_unpublished_changes !== false);
+          }
+
+          function renderAnchorSuggestions(suggestions) {
+            if (!anchorSuggestions) return;
+            const items = Array.isArray(suggestions) ? suggestions.filter((suggestion) => suggestion?.label) : [];
+            anchorSuggestions.classList.toggle('hidden', !items.length);
+            anchorSuggestions.innerHTML = items.map((suggestion) => anchorSuggestionButton(suggestion)).join('');
+            if (window.lucide) window.lucide.createIcons();
+          }
+
+          function anchorSuggestionButton(suggestion) {
+            const label = suggestion.label || '';
+            const selected = label.trim().toLowerCase() === currentAnchor.trim().toLowerCase();
+            const classes = selected
+              ? 'border-coral/35 bg-coral/10 text-coral'
+              : 'border-ink/10 bg-paper text-ink/65 hover:border-ink/25 hover:text-ink';
+            return `
+              <button class="inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium ${classes}" type="button" data-anchor-suggestion="${escapeHtml(label)}" title="${escapeHtml(suggestion.rationale || label)}">
+                <i data-lucide="sparkle" class="h-3.5 w-3.5"></i>
+                <span class="truncate">${escapeHtml(label)}</span>
+              </button>
+            `;
           }
 
           function renderItems(nodes) {
@@ -439,6 +471,13 @@
           closeItemsModalButtons.forEach((button) => {
             button.addEventListener('click', closeItemsModal);
           });
+          anchorSuggestions?.addEventListener('click', (event) => {
+            const button = event.target.closest('[data-anchor-suggestion]');
+            if (!button || !anchorInput) return;
+            anchorInput.value = button.dataset.anchorSuggestion || '';
+            currentAnchor = anchorInput.value;
+            renderAnchorSuggestions(readAnchorSuggestionButtons());
+          });
           document.addEventListener('keydown', (event) => {
             if (!itemsModalIsOpen()) return;
             if (event.key === 'Escape') {
@@ -448,6 +487,14 @@
               trapModalFocus(event);
             }
           });
+
+          function readAnchorSuggestionButtons() {
+            if (!anchorSuggestions) return [];
+            return Array.from(anchorSuggestions.querySelectorAll('[data-anchor-suggestion]')).map((button) => ({
+              label: button.dataset.anchorSuggestion || '',
+              rationale: button.getAttribute('title') || '',
+            }));
+          }
 
           editor.addEventListener('submit', async (event) => {
             const removeForm = event.target.closest('[data-remove-item-form]');

@@ -138,6 +138,7 @@ def detail(request, public_id: UUID):
             "draft_sets": draft_sets(concept_map),
             "draft_is_multi_set": draft_is_multi_set(concept_map),
             "draft_anchor": draft_anchor_label(concept_map),
+            "draft_anchor_suggestions": draft_anchor_suggestions(concept_map),
             "draft_expand": concept_map.draft_expand,
         },
     )
@@ -176,6 +177,7 @@ def version_detail(request, public_id: UUID, version_number: int):
             "draft_sets": draft_sets(concept_map),
             "draft_is_multi_set": draft_is_multi_set(concept_map),
             "draft_anchor": draft_anchor_label(concept_map),
+            "draft_anchor_suggestions": draft_anchor_suggestions(concept_map),
             "draft_expand": concept_map.draft_expand,
             "permalink_view": True,
         },
@@ -304,6 +306,22 @@ def draft_anchor_label(concept_map):
     if isinstance(anchor, dict):
         return str(anchor.get("label") or "")
     return ""
+
+
+def draft_anchor_suggestions(concept_map):
+    suggestions = concept_map.draft_model_metadata.get("anchor_suggestions") or []
+    if not isinstance(suggestions, list):
+        return []
+    normalized_anchor = draft_anchor_label(concept_map).casefold()
+    return [
+        {
+            "label": str(suggestion.get("label") or ""),
+            "rationale": str(suggestion.get("rationale") or ""),
+            "selected": str(suggestion.get("label") or "").casefold() == normalized_anchor,
+        }
+        for suggestion in suggestions
+        if isinstance(suggestion, dict) and suggestion.get("label")
+    ]
 
 
 def draft_sets(concept_map):

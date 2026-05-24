@@ -122,6 +122,12 @@ class SeedInterpretation:
 
 
 @dataclass(frozen=True)
+class AnchorSuggestion:
+    label: str
+    rationale: str = ""
+
+
+@dataclass(frozen=True)
 class AnchorLayoutPlan:
     preset: str
     ordered_anchor_ids: list[str]
@@ -734,6 +740,39 @@ def normalize_anchor_label(value: str | None) -> str:
     return clean_label(value or "")
 
 
+def clean_anchor_suggestions(values: Any, terms: list[ConceptTerm]) -> list[AnchorSuggestion]:
+    if not isinstance(values, list):
+        return []
+    term_labels = {term.normalized_label for term in terms}
+    seen: set[str] = set()
+    suggestions: list[AnchorSuggestion] = []
+    for value in values:
+        label = clean_label(_entry_label(value))
+        normalized = normalize_label(label)
+        if not label or normalized in seen or normalized in term_labels:
+            continue
+        seen.add(normalized)
+        suggestions.append(
+            AnchorSuggestion(
+                label=label,
+                rationale=clean_description(_entry_description(value)),
+            )
+        )
+        if len(suggestions) >= 5:
+            break
+    return suggestions
+
+
+def anchor_suggestion_payload(suggestions: list[AnchorSuggestion]) -> list[dict[str, str]]:
+    return [
+        {
+            "label": suggestion.label,
+            "rationale": suggestion.rationale,
+        }
+        for suggestion in suggestions
+    ]
+
+
 def terms_from_element_payload(
     labels: list[str],
     descriptions: list[str] | None = None,
@@ -945,6 +984,12 @@ def generate_graph_payload_from_terms(
         terms=terms,
         client=openai_client,
     )
+    anchor_suggestions = suggest_anchor_concepts(
+        terms,
+        raw_input=raw_input,
+        title=title,
+        client=openai_client,
+    )
     graph_json = build_graph_json(
         node_records,
         edge_records,
@@ -969,6 +1014,7 @@ def generate_graph_payload_from_terms(
         "layout_model": ALL_PAIR_DISTANCE_LAYOUT,
         "input_mode": normalize_input_mode(input_mode),
         "expansion_mode": EXPANSION_MODE_CONTEXTUAL_HYBRID,
+        "anchor_suggestions": anchor_suggestion_payload(anchor_suggestions),
     }
     if anchor_metadata:
         model_metadata["anchor"] = anchor_metadata
@@ -1042,6 +1088,82 @@ def build_distance_records(embeddings: list[list[float]]) -> list[dict[str, Any]
                 }
             )
     return records
+
+
+def suggest_anchor_concepts(
+    terms: list[ConceptTerm],
+    *,
+    raw_input: str = "",
+    title: str = "",
+    client: Any,
+) -> list[AnchorSuggestion]:
+    if not terms or not hasattr(client, "responses"):
+        return []
+    try:
+        response = client.responses.create(
+            model=getattr(settings, "OPENAI_EXPANSION_MODEL", "gpt-5-mini"),
+            instructions=(
+                "Suggest optional anchor concepts for a semantic network map. "
+                "An anchor is a single reference concept used only as a similarity overlay; it is not a node, "
+                "not a category set, and must not imply final coordinates. "
+                "Return anchors that would make the map more revealing as a cultural or symbolic lens: broad enough "
+                "to compare every node, but concrete enough for embeddings. Prefer tensions, ideals, values, affects, "
+                "or social concepts over near-duplicates of the map elements."
+            ),
+            input=json.dumps(
+                {
+                    "title": title,
+                    "raw_input": raw_input,
+                    "elements": [
+                        {
+                            "label": term.label,
+                            "description": term.description,
+                            "relation_type": term.relation_type,
+                        }
+                        for term in terms
+                    ],
+                    "target_suggestion_count": 4,
+                },
+                ensure_ascii=False,
+            ),
+            max_output_tokens=900,
+            reasoning={"effort": "minimal"},
+            store=False,
+            text={
+                "verbosity": "low",
+                "format": {
+                    "type": "json_schema",
+                    "name": "anchor_suggestions",
+                    "strict": True,
+                    "schema": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["suggestions"],
+                        "properties": {
+                            "suggestions": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "additionalProperties": False,
+                                    "required": ["label", "description"],
+                                    "properties": {
+                                        "label": {"type": "string"},
+                                        "description": {"type": "string"},
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        )
+        payload = _load_expansion_json(getattr(response, "output_text", "") or "")
+    except Exception:
+        return []
+
+    if not isinstance(payload, dict):
+        return []
+    return clean_anchor_suggestions(payload.get("suggestions"), terms)
 
 
 def apply_anchor_overlay(
