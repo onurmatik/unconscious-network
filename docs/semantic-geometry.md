@@ -91,22 +91,32 @@ Raw embedding coordinates are not independently meaningful semantic axes, so
 the application does not hand-pick or manually weight them. A rotated latent
 space preserves cosine similarity while changing every such coordinate rule.
 
-The runtime supports explicit OpenAI and Cohere providers. OpenAI's
-`OPENAI_EMBEDDING_DIMENSIONS` uses the model-trained shortening exposed by its
-`dimensions` parameter. Cohere Embed v4 uses `COHERE_EMBEDDING_DIMENSIONS`;
-multilingual v3 has a fixed 1024-dimensional output.
+The runtime supports explicit OpenAI and Cohere providers. The operational
+default is OpenAI `text-embedding-3-large` shortened to 1024 dimensions through
+the model-trained `dimensions` parameter:
 
-The evaluated one-size production configuration is:
+```text
+EMBEDDING_PROVIDER=openai
+OPENAI_EMBEDDING_MODEL=text-embedding-3-large
+OPENAI_EMBEDDING_DIMENSIONS=1024
+```
+
+Cohere remains an explicit opt-in:
 
 ```text
 EMBEDDING_PROVIDER=cohere
 COHERE_EMBEDDING_MODEL=embed-multilingual-v3.0
 COHERE_EMBEDDING_INPUT_TYPE=clustering
+COHERE_API_KEY=...
 ```
 
-If `EMBEDDING_PROVIDER` is absent, the code keeps `openai` as a backward-
-compatible default. The selected provider, model, input type, dimensions, and
-description-contract version are persisted with every new graph.
+If Cohere is requested without a key, the complete embedding run resolves to
+OpenAI large/1024. Authentication, quota, network, and provider runtime errors
+do not silently fall back. Cohere Embed v4 still accepts
+`COHERE_EMBEDDING_DIMENSIONS`; multilingual v3 has a fixed 1024-dimensional
+output. Every new graph persists the requested provider, effective provider,
+model, input type, dimensions, optional fallback reason, and description-
+contract version.
 
 ## Evaluation snapshot (2026-07-10)
 
@@ -131,7 +141,7 @@ projection stress, and 2D neighbor preservation. A deliberately meaningless
 set supplies a separate false-cluster check. Gold groups encode one useful
 reading, not the only valid semantic hierarchy.
 
-### One-size recommendation
+### Benchmark one-size recommendation
 
 The final provider decision uses three independent runs of the application's
 real `interpret_seed` description path. Every run contains all 16 sets, exact
@@ -147,11 +157,12 @@ prompt replicate 30%, and the nonsense pass 10%.
 | OpenAI large / 3072 | 0.7886 | 0.7692 | 0.7569 | 0.9124 | 0.6513 | 0.5520 | 1 |
 | Cohere v4 / 1024 / `clustering` | 0.7720 | 0.7531 | 0.7338 | 0.8966 | 0.5725 | 0.5705 | 1 |
 
-Cohere multilingual v3 is the best one-size configuration across model quality,
+Cohere multilingual v3 remains the benchmark winner across model quality,
 prompt-replicate robustness, Turkish/mixed-language coverage, and worst-case
-set quality. The application now has a provider abstraction and the local
-`.env` selects this configuration. OpenAI remains an explicit supported
-provider, not a silent runtime fallback.
+set quality. Its aggregate advantage over OpenAI large/1024 is small enough
+that the application uses OpenAI as the operational default to keep one
+required provider and credential. Cohere remains available as an explicit
+quality opt-in; a missing Cohere key is the only silent selection fallback.
 
 ### Distance transforms and cluster confidence
 
@@ -261,7 +272,9 @@ New graph snapshots include:
 
 ```text
 embedding_model
+embedding_provider_requested
 embedding_provider
+embedding_fallback_reason (only after missing-key fallback)
 embedding_input_type
 embedding_dimensions
 embedding_input_version

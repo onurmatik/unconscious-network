@@ -32,6 +32,10 @@ SEMANTIC_MDS_LAYOUT = "set_centered_angular_mds_v1"
 EMBEDDING_INPUT_VERSION = "label_description_v1"
 DESCRIPTION_CONTEXT_VERSION = "semantic_neighborhood_single_sense_v2"
 CLUSTER_LABEL_VERSION = "ai_discriminative_cluster_labels_v1"
+DEFAULT_OPENAI_EMBEDDING_MODEL = "text-embedding-3-large"
+DEFAULT_OPENAI_EMBEDDING_DIMENSIONS = 1024
+DEFAULT_COHERE_EMBEDDING_MODEL = "embed-multilingual-v3.0"
+EMBEDDING_FALLBACK_MISSING_COHERE_KEY = "missing_cohere_api_key"
 UNKNOWN_EMBEDDING_DESCRIPTION = "unknown or coined term; meaning not established by this list"
 EMBEDDING_DESCRIPTION_GUIDANCE = (
     "Write embedding-helper descriptions for semantic geometry, not prose. Silently inspect the full element "
@@ -139,6 +143,16 @@ class ClusterInterpretation:
     cluster_id: int
     label: str
     rationale: str
+
+
+@dataclass(frozen=True)
+class EmbeddingRuntimeConfig:
+    requested_provider: str
+    provider: str
+    model: str
+    dimensions: int | None
+    input_type: str
+    fallback_reason: str = ""
 
 
 def normalize_label(value: str) -> str:
@@ -313,6 +327,52 @@ def _cohere_client():
     import cohere
 
     return cohere.ClientV2(api_key=api_key)
+
+
+def resolve_embedding_config() -> EmbeddingRuntimeConfig:
+    requested_provider = str(
+        getattr(settings, "EMBEDDING_PROVIDER", "openai")
+    ).strip().casefold()
+    if requested_provider not in {"openai", "cohere"}:
+        raise OpenAISetupError(f"Unsupported EMBEDDING_PROVIDER: {requested_provider}.")
+
+    provider = requested_provider
+    fallback_reason = ""
+    cohere_api_key = getattr(settings, "COHERE_API_KEY", "") or ""
+    if requested_provider == "cohere" and not str(cohere_api_key).strip():
+        provider = "openai"
+        fallback_reason = EMBEDDING_FALLBACK_MISSING_COHERE_KEY
+
+    if provider == "cohere":
+        return EmbeddingRuntimeConfig(
+            requested_provider=requested_provider,
+            provider=provider,
+            model=getattr(
+                settings,
+                "COHERE_EMBEDDING_MODEL",
+                DEFAULT_COHERE_EMBEDDING_MODEL,
+            ),
+            dimensions=getattr(settings, "COHERE_EMBEDDING_DIMENSIONS", None),
+            input_type=getattr(settings, "COHERE_EMBEDDING_INPUT_TYPE", "clustering"),
+            fallback_reason=fallback_reason,
+        )
+
+    return EmbeddingRuntimeConfig(
+        requested_provider=requested_provider,
+        provider=provider,
+        model=getattr(
+            settings,
+            "OPENAI_EMBEDDING_MODEL",
+            DEFAULT_OPENAI_EMBEDDING_MODEL,
+        ),
+        dimensions=getattr(
+            settings,
+            "OPENAI_EMBEDDING_DIMENSIONS",
+            DEFAULT_OPENAI_EMBEDDING_DIMENSIONS,
+        ),
+        input_type="default",
+        fallback_reason=fallback_reason,
+    )
 
 
 def interpret_seed(seed: str, client: Any | None = None) -> SeedInterpretation:
@@ -746,34 +806,35 @@ def _parse_expansion_text(text: str) -> list[str]:
     ]
 
 
-def embed_terms(terms: list[ConceptTerm], client: Any | None = None) -> list[list[float]]:
-    provider = str(getattr(settings, "EMBEDDING_PROVIDER", "openai")).strip().casefold()
+def embed_terms(
+    terms: list[ConceptTerm],
+    client: Any | None = None,
+    *,
+    embedding_config: EmbeddingRuntimeConfig | None = None,
+) -> list[list[float]]:
+    embedding_config = embedding_config or resolve_embedding_config()
+    provider = embedding_config.provider
     inputs = [embedding_input(term) for term in terms]
     if provider == "cohere":
         client = client or _cohere_client()
-        model = getattr(settings, "COHERE_EMBEDDING_MODEL", "embed-multilingual-v3.0")
         request: dict[str, Any] = {
-            "model": model,
+            "model": embedding_config.model,
             "texts": inputs,
-            "input_type": getattr(settings, "COHERE_EMBEDDING_INPUT_TYPE", "clustering"),
+            "input_type": embedding_config.input_type,
             "embedding_types": ["float"],
         }
-        dimensions = getattr(settings, "COHERE_EMBEDDING_DIMENSIONS", None)
-        if dimensions and model == "embed-v4.0":
-            request["output_dimension"] = dimensions
+        if embedding_config.dimensions and embedding_config.model == "embed-v4.0":
+            request["output_dimension"] = embedding_config.dimensions
         response = client.embed(**request)
         return [list(vector) for vector in response.embeddings.float]
-    if provider != "openai":
-        raise OpenAISetupError(f"Unsupported EMBEDDING_PROVIDER: {provider}.")
 
     client = client or _openai_client()
     request = {
-        "model": getattr(settings, "OPENAI_EMBEDDING_MODEL", "text-embedding-3-small"),
+        "model": embedding_config.model,
         "input": inputs,
     }
-    dimensions = getattr(settings, "OPENAI_EMBEDDING_DIMENSIONS", None)
-    if dimensions:
-        request["dimensions"] = dimensions
+    if embedding_config.dimensions:
+        request["dimensions"] = embedding_config.dimensions
     response = client.embeddings.create(
         **request,
     )
@@ -1373,18 +1434,16 @@ def generate_graph_payload_from_terms(
     mode = normalize_relationship_mode(relationship_mode)
     mode_settings = relationship_mode_settings(mode)
 
-    embedding_provider = str(getattr(settings, "EMBEDDING_PROVIDER", "openai")).strip().casefold()
-    if embedding_provider == "cohere":
-        embedding_model = getattr(settings, "COHERE_EMBEDDING_MODEL", "embed-multilingual-v3.0")
-        embedding_input_type = getattr(settings, "COHERE_EMBEDDING_INPUT_TYPE", "clustering")
-    elif embedding_provider == "openai":
-        embedding_model = getattr(settings, "OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
-        embedding_input_type = "default"
-    else:
-        raise OpenAISetupError(f"Unsupported EMBEDDING_PROVIDER: {embedding_provider}.")
+    embedding_config = resolve_embedding_config()
     if embedding_client is None:
-        embedding_client = openai_client if embedding_provider == "openai" else _cohere_client()
-    embeddings = embed_terms(terms, client=embedding_client)
+        embedding_client = (
+            openai_client if embedding_config.provider == "openai" else _cohere_client()
+        )
+    embeddings = embed_terms(
+        terms,
+        client=embedding_client,
+        embedding_config=embedding_config,
+    )
     if len(embeddings) != len(terms):
         raise GraphInputError("Embedding response did not match the concept count.")
     geometry = semantic_geometry_for_embeddings(
@@ -1421,7 +1480,7 @@ def generate_graph_payload_from_terms(
         terms=terms,
         client=openai_client,
         embedding_client=embedding_client,
-        embedding_model=embedding_model,
+        embedding_config=embedding_config,
     )
     anchor_suggestions = suggest_anchor_concepts(
         terms,
@@ -1438,9 +1497,10 @@ def generate_graph_payload_from_terms(
     )
 
     model_metadata = {
-        "embedding_provider": embedding_provider,
-        "embedding_model": embedding_model,
-        "embedding_input_type": embedding_input_type,
+        "embedding_provider_requested": embedding_config.requested_provider,
+        "embedding_provider": embedding_config.provider,
+        "embedding_model": embedding_config.model,
+        "embedding_input_type": embedding_config.input_type,
         "embedding_dimensions": len(embeddings[0]) if embeddings else 0,
         "embedding_input_version": EMBEDDING_INPUT_VERSION,
         "description_context_version": (
@@ -1464,6 +1524,8 @@ def generate_graph_payload_from_terms(
         "expansion_mode": EXPANSION_MODE_CONTEXTUAL_HYBRID,
         "anchor_suggestions": anchor_suggestion_payload(anchor_suggestions),
     }
+    if embedding_config.fallback_reason:
+        model_metadata["embedding_fallback_reason"] = embedding_config.fallback_reason
     if anchor_metadata:
         model_metadata["anchor"] = anchor_metadata
     if concept_sets:
@@ -1605,27 +1667,25 @@ def apply_anchor_overlay(
     terms: list[ConceptTerm],
     client: Any,
     embedding_client: Any | None = None,
-    embedding_model: str = "",
+    embedding_config: EmbeddingRuntimeConfig | None = None,
 ) -> dict[str, Any]:
     anchor_label = normalize_anchor_label(anchor)
     if not anchor_label:
         clear_anchor_overlay(node_records)
         return {}
 
-    embedding_provider = str(getattr(settings, "EMBEDDING_PROVIDER", "openai")).strip().casefold()
-    if embedding_provider not in {"openai", "cohere"}:
-        raise OpenAISetupError(f"Unsupported EMBEDDING_PROVIDER: {embedding_provider}.")
+    embedding_config = embedding_config or resolve_embedding_config()
     if embedding_client is None:
-        embedding_client = client if embedding_provider == "openai" else _cohere_client()
-    if not embedding_model:
-        embedding_model = (
-            getattr(settings, "COHERE_EMBEDDING_MODEL", "embed-multilingual-v3.0")
-            if embedding_provider == "cohere"
-            else getattr(settings, "OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
+        embedding_client = (
+            client if embedding_config.provider == "openai" else _cohere_client()
         )
 
     anchor_term = describe_anchor_context(anchor_label, terms, client=client)
-    anchor_embeddings = embed_terms([anchor_term], client=embedding_client)
+    anchor_embeddings = embed_terms(
+        [anchor_term],
+        client=embedding_client,
+        embedding_config=embedding_config,
+    )
     if not anchor_embeddings:
         return {}
     anchor_embedding = anchor_embeddings[0]
@@ -1664,7 +1724,8 @@ def apply_anchor_overlay(
     return {
         "label": anchor_label,
         "embedding_text": embedding_input(anchor_term),
-        "model": embedding_model,
+        "provider": embedding_config.provider,
+        "model": embedding_config.model,
         "similarity_min": round(similarity_min, 6),
         "similarity_max": round(similarity_max, 6),
         "similarity_metric": "cosine",

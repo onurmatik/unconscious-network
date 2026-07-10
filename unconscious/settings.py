@@ -185,9 +185,11 @@ if EMBEDDING_PROVIDER not in {'openai', 'cohere'}:
     raise ImproperlyConfigured('EMBEDDING_PROVIDER must be openai or cohere.')
 OPENAI_EMBEDDING_MODEL = os.environ.get(
     'OPENAI_EMBEDDING_MODEL',
-    'text-embedding-3-small',
+    'text-embedding-3-large',
 )
-OPENAI_EMBEDDING_DIMENSIONS = env_optional_positive_int('OPENAI_EMBEDDING_DIMENSIONS')
+OPENAI_EMBEDDING_DIMENSIONS = (
+    env_optional_positive_int('OPENAI_EMBEDDING_DIMENSIONS') or 1024
+)
 COHERE_EMBEDDING_MODEL = os.environ.get(
     'COHERE_EMBEDDING_MODEL',
     'embed-multilingual-v3.0',

@@ -37,13 +37,18 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
 
 ### Embeddings
 
-- Support explicit `EMBEDDING_PROVIDER=openai|cohere`; the evaluated local
-  production selection is Cohere `embed-multilingual-v3.0` with
-  `input_type=clustering` and its fixed 1024-dimensional output.
-- Keep OpenAI `text-embedding-3-small` available as the backward-compatible
-  provider when `EMBEDDING_PROVIDER` is unset.
-- Optional `OPENAI_EMBEDDING_DIMENSIONS` is forwarded through OpenAI's
-  model-trained `dimensions` parameter; raw dimensions are not manually
+- Support explicit `EMBEDDING_PROVIDER=openai|cohere`; the operational default
+  is OpenAI `text-embedding-3-large` shortened to 1024 dimensions.
+- Keep Cohere `embed-multilingual-v3.0` with `input_type=clustering` as an
+  explicit opt-in. It requires both `EMBEDDING_PROVIDER=cohere` and a non-empty
+  `COHERE_API_KEY`; if the provider is requested without a key, resolve the
+  whole embedding run to OpenAI rather than mixing providers.
+- Persist both the requested and effective provider. Record
+  `embedding_fallback_reason=missing_cohere_api_key` only when the missing-key
+  fallback is used. Provider authentication, quota, network, and runtime errors
+  remain visible and do not trigger a silent fallback.
+- Forward `OPENAI_EMBEDDING_DIMENSIONS` through OpenAI's model-trained
+  `dimensions` parameter; its default is 1024. Raw dimensions are not manually
   selected or weighted.
 - Optional `COHERE_EMBEDDING_DIMENSIONS` is forwarded as `output_dimension`
   only for Cohere Embed v4.
@@ -140,9 +145,10 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
 - Creating and forking maps require an authenticated user so ownership can be enforced.
 - Non-owners can read public maps but cannot mutate the original map.
 - No background job queue in v1; requests run synchronously with clear loading and error states.
-- OpenAI generation uses `OPENAI_API_KEY`; Cohere embeddings use
-  `COHERE_API_KEY` when selected. Missing provider credentials produce a
-  visible setup error.
+- OpenAI generation and the default embedding path use `OPENAI_API_KEY`.
+  Cohere embeddings use `COHERE_API_KEY` only when explicitly selected; a
+  missing Cohere key selects the full OpenAI path, while other provider errors
+  remain visible.
 - Provider behavior is based on official docs:
   - [OpenAI embeddings API](https://developers.openai.com/api/reference/resources/embeddings)
   - [Cohere Embed models](https://docs.cohere.com/docs/cohere-embed)

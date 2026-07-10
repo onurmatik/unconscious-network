@@ -34,6 +34,7 @@ from .services import (
     parse_concepts,
     publish_map,
     remove_map_draft_element,
+    resolve_embedding_config,
     semantic_geometry_for_embeddings,
     strict_graph_json_payload,
     terms_from_element_payload,
@@ -97,9 +98,17 @@ class FakeOpenAI:
 
         def __init__(self):
             self.inputs = []
+            self.requests = []
 
-        def create(self, *, model, input):
+        def create(self, *, model, input, dimensions=None):
             self.inputs = input
+            self.requests.append(
+                {
+                    "model": model,
+                    "input": input,
+                    "dimensions": dimensions,
+                }
+            )
             data = [
                 SimpleNamespace(index=index, embedding=self.vectors.get(label.split(":")[0].casefold(), [0.2, 0.2, 0.2]))
                 for index, label in enumerate(input)
@@ -268,6 +277,7 @@ class GraphServiceTests(TestCase):
 
     @override_settings(
         EMBEDDING_PROVIDER="cohere",
+        COHERE_API_KEY="test-cohere-key",
         COHERE_EMBEDDING_MODEL="embed-multilingual-v3.0",
         COHERE_EMBEDDING_INPUT_TYPE="clustering",
         COHERE_EMBEDDING_DIMENSIONS=None,
@@ -288,13 +298,16 @@ class GraphServiceTests(TestCase):
         self.assertEqual(cohere_client.requests[0]["input_type"], "clustering")
         self.assertEqual(cohere_client.requests[0]["embedding_types"], ["float"])
         self.assertNotIn("output_dimension", cohere_client.requests[0])
+        self.assertEqual(payload["model_metadata"]["embedding_provider_requested"], "cohere")
         self.assertEqual(payload["model_metadata"]["embedding_provider"], "cohere")
         self.assertEqual(payload["model_metadata"]["embedding_model"], "embed-multilingual-v3.0")
         self.assertEqual(payload["model_metadata"]["embedding_input_type"], "clustering")
         self.assertEqual(payload["model_metadata"]["embedding_dimensions"], 3)
+        self.assertNotIn("embedding_fallback_reason", payload["model_metadata"])
 
     @override_settings(
         EMBEDDING_PROVIDER="cohere",
+        COHERE_API_KEY="test-cohere-key",
         COHERE_EMBEDDING_MODEL="embed-multilingual-v3.0",
         COHERE_EMBEDDING_INPUT_TYPE="clustering",
         COHERE_EMBEDDING_DIMENSIONS=None,
@@ -326,6 +339,115 @@ class GraphServiceTests(TestCase):
         self.assertEqual(
             payload["graph_json"]["meta"]["anchor"]["model"],
             "embed-multilingual-v3.0",
+        )
+        self.assertEqual(payload["graph_json"]["meta"]["anchor"]["provider"], "cohere")
+
+    @override_settings(
+        EMBEDDING_PROVIDER="cohere",
+        COHERE_API_KEY="",
+        OPENAI_EMBEDDING_MODEL="text-embedding-3-large",
+        OPENAI_EMBEDDING_DIMENSIONS=1024,
+    )
+    @patch("maps.services._cohere_client")
+    def test_missing_cohere_key_falls_back_to_openai_with_explicit_metadata(
+        self,
+        cohere_client_factory,
+    ):
+        openai_client = SeedOpenAI()
+        config = resolve_embedding_config()
+
+        payload = generate_graph_payload_from_terms(
+            parse_concepts("cat, dog, fish"),
+            title="Animals",
+            raw_input="cat, dog, fish",
+            client=openai_client,
+        )
+
+        cohere_client_factory.assert_not_called()
+        self.assertEqual(config.requested_provider, "cohere")
+        self.assertEqual(config.provider, "openai")
+        self.assertEqual(config.model, "text-embedding-3-large")
+        self.assertEqual(config.dimensions, 1024)
+        self.assertEqual(openai_client.embeddings.requests[0]["model"], "text-embedding-3-large")
+        self.assertEqual(openai_client.embeddings.requests[0]["dimensions"], 1024)
+        self.assertEqual(payload["model_metadata"]["embedding_provider_requested"], "cohere")
+        self.assertEqual(payload["model_metadata"]["embedding_provider"], "openai")
+        self.assertEqual(
+            payload["model_metadata"]["embedding_fallback_reason"],
+            "missing_cohere_api_key",
+        )
+
+    @override_settings(
+        EMBEDDING_PROVIDER="openai",
+        COHERE_API_KEY="test-cohere-key",
+        OPENAI_EMBEDDING_MODEL="text-embedding-3-large",
+        OPENAI_EMBEDDING_DIMENSIONS=1024,
+    )
+    @patch("maps.services._cohere_client")
+    def test_openai_selection_ignores_available_cohere_key(self, cohere_client_factory):
+        openai_client = SeedOpenAI()
+
+        payload = generate_graph_payload_from_terms(
+            parse_concepts("cat, dog, fish"),
+            title="Animals",
+            raw_input="cat, dog, fish",
+            client=openai_client,
+        )
+
+        cohere_client_factory.assert_not_called()
+        self.assertEqual(payload["model_metadata"]["embedding_provider_requested"], "openai")
+        self.assertEqual(payload["model_metadata"]["embedding_provider"], "openai")
+        self.assertNotIn("embedding_fallback_reason", payload["model_metadata"])
+
+    @override_settings(
+        EMBEDDING_PROVIDER="cohere",
+        COHERE_API_KEY="invalid-but-present-key",
+    )
+    def test_cohere_runtime_errors_do_not_silently_fall_back(self):
+        class FailingCohere:
+            def embed(self, **kwargs):
+                raise RuntimeError("Cohere authentication failed")
+
+        with self.assertRaisesRegex(RuntimeError, "Cohere authentication failed"):
+            generate_graph_payload_from_terms(
+                parse_concepts("cat, dog, fish"),
+                title="Animals",
+                raw_input="cat, dog, fish",
+                client=SeedOpenAI(),
+                embedding_client=FailingCohere(),
+            )
+
+    def test_persisted_cohere_snapshot_stays_readable_and_regeneration_uses_openai(self):
+        terms = parse_concepts("cat, dog, fish")
+        with override_settings(
+            EMBEDDING_PROVIDER="cohere",
+            COHERE_API_KEY="test-cohere-key",
+            COHERE_EMBEDDING_MODEL="embed-multilingual-v3.0",
+            COHERE_EMBEDDING_DIMENSIONS=None,
+        ):
+            cohere_payload = generate_graph_payload_from_terms(
+                terms,
+                title="Animals",
+                raw_input="cat, dog, fish",
+                client=SeedOpenAI(),
+                embedding_client=FakeCohere(),
+            )
+
+        persisted = strict_graph_json_payload(
+            cohere_payload["graph_json"],
+            cohere_payload["node_records"],
+        )
+        self.assertEqual(persisted["meta"]["embedding_provider"], "cohere")
+
+        regenerated = generate_graph_payload_from_terms(
+            terms,
+            title="Animals",
+            raw_input="cat, dog, fish",
+            client=SeedOpenAI(),
+        )
+        self.assertEqual(regenerated["model_metadata"]["embedding_provider"], "openai")
+        self.assertTrue(
+            all(record["embedding_vector"] for record in regenerated["node_records"])
         )
 
     def test_cluster_label_request_includes_every_member_label_and_description(self):
@@ -716,11 +838,11 @@ class GraphServiceTests(TestCase):
 
             class Embeddings(FakeOpenAI.Embeddings):
                 def __init__(self):
-                    self.inputs = []
+                    super().__init__()
 
-                def create(self, *, model, input):
+                def create(self, *, model, input, dimensions=None):
                     self.inputs = input
-                    return super().create(model=model, input=input)
+                    return super().create(model=model, input=input, dimensions=dimensions)
 
         client = DescribingOpenAI()
         payload = generate_graph_payload("memory\ndream", expand=True, client=client)
