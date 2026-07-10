@@ -91,8 +91,24 @@
       if (!String(meta.anchor.label || '').trim()) {
         return 'Anchor metadata must include a label.';
       }
-      if (nodes.some((node) => !hasFiniteNumber(node.anchor_score) || !hasFiniteNumber(node.anchor_similarity))) {
-        return 'Every anchored node must include finite anchor scores.';
+      if (nodes.some((node) => (
+        !hasFiniteNumber(node.anchor_score)
+        || node.anchor_score < 0
+        || node.anchor_score > 1
+        || !hasFiniteNumber(node.anchor_similarity)
+        || node.anchor_similarity < -1
+        || node.anchor_similarity > 1
+        || !Number.isInteger(node.anchor_rank)
+        || node.anchor_rank < 1
+      ))) {
+        return 'Every anchored node must include bounded similarity scores and an integer rank.';
+      }
+      const rankedNodes = nodes.slice().sort((left, right) => (
+        right.anchor_similarity - left.anchor_similarity
+        || String(left.label || '').localeCompare(String(right.label || ''))
+      ));
+      if (rankedNodes.some((node, index) => node.anchor_rank !== index + 1)) {
+        return 'Anchor ranks must match descending anchor similarity.';
       }
     }
 
@@ -244,7 +260,7 @@
         .join('circle')
         .attr('data-node-id', (node) => node.id)
         .attr('role', 'button')
-        .attr('aria-label', (node) => node.label)
+        .attr('aria-label', (node) => nodeAccessibleLabel(node, graphMeta, baseNodes.length))
         .attr('r', nodeRadius)
         .attr('fill', nodeColor)
         .attr('stroke', '#ffffff')
@@ -264,7 +280,7 @@
           showNodeDetail(node);
         });
 
-      nodeGroups.append('title').text((node) => node.label);
+      nodeGroups.append('title').text((node) => nodeTitle(node, graphMeta));
 
       const labels = labelLayer
         .selectAll('text')
@@ -354,12 +370,8 @@
       const nearestRows = nearestCrossSetRows(node);
       if (nodePopover) {
         const { width, height } = dimensions();
-        const popoverWidth = 224;
         const anchorRows = anchorDetailRows(node, graphMeta);
-        const popoverHeight = 126 + (node.description ? 54 : 0) + (nearestRows.length ? 72 : 0) + (anchorRows.length ? 56 : 0);
-        const left = Math.max(12, Math.min(width - popoverWidth - 12, node.x + 18));
-        const top = Math.max(12, Math.min(height - popoverHeight - 12, node.y - 18));
-        nodePopover.style.transform = `translate(${left}px, ${top}px)`;
+        const clusterRows = clusterDetailRows(node.cluster, graphMeta);
         nodePopover.innerHTML = `
           <p class="mb-1 text-[10px] font-bold uppercase tracking-[0.18em] text-moss">Node Detail</p>
           <div class="font-serif text-sm font-medium text-stone-900">${escapeHtml(node.label)}</div>
@@ -384,6 +396,16 @@
               `).join('')}
             </div>
           ` : ''}
+          ${clusterRows.length ? `
+            <div class="mt-2 space-y-2 border-t border-stone-100 pt-2 text-[11px]">
+              ${clusterRows.map((row) => `
+                <div>
+                  <p class="font-medium text-stone-400">${escapeHtml(row.label)}</p>
+                  <p class="mt-0.5 leading-4 text-stone-600">${escapeHtml(row.value)}</p>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
           ${nearestRows.length ? `
             <div class="mt-2 border-t border-stone-100 pt-2 text-[11px]">
               <p class="mb-1 font-medium text-stone-500">Closest other sets</p>
@@ -399,6 +421,11 @@
           ` : ''}
         `;
         nodePopover.classList.remove('hidden');
+        const popoverWidth = nodePopover.offsetWidth || 224;
+        const popoverHeight = nodePopover.offsetHeight || 126;
+        const left = Math.max(12, Math.min(width - popoverWidth - 12, node.x + 18));
+        const top = Math.max(12, Math.min(height - popoverHeight - 12, node.y - 18));
+        nodePopover.style.transform = `translate(${left}px, ${top}px)`;
         return;
       }
       if (!detailPanel) return;
@@ -495,8 +522,13 @@
 
   function clusterLabel(cluster, meta) {
     const clusterId = Number(cluster);
-    const summary = clusterMetadata(meta).find((item) => item.id === clusterId);
+    const summary = clusterSummary(clusterId, meta);
     return summary.label;
+  }
+
+  function clusterSummary(cluster, meta) {
+    const clusterId = Number(cluster);
+    return clusterMetadata(meta).find((item) => item.id === clusterId);
   }
 
   function clusterMetadata(meta) {
@@ -512,11 +544,33 @@
       });
   }
 
+  function clusterDetailRows(cluster, meta) {
+    const summary = clusterSummary(cluster, meta);
+    const description = metadataText(summary?.description);
+    const rationale = metadataText(summary?.rationale);
+    const rows = [];
+    if (description) rows.push({ label: 'Region description', value: description });
+    if (rationale && rationale !== description) rows.push({ label: 'Why grouped', value: rationale });
+    return rows;
+  }
+
+  function clusterRegionTitle(cluster, meta) {
+    const label = clusterLabel(cluster, meta);
+    const details = clusterDetailRows(cluster, meta);
+    return [label, ...details.map((row) => `${row.label}: ${row.value}`)].join('\n');
+  }
+
+  function metadataText(value) {
+    return typeof value === 'string' ? value.trim() : '';
+  }
+
   function clusterReference(node, meta) {
     const clusterId = Number(node.cluster);
+    const summary = clusterSummary(clusterId, meta);
     return {
       id: clusterId,
-      label: clusterLabel(clusterId, meta),
+      label: summary.label,
+      rationale: metadataText(summary.rationale || summary.description),
       color: clusterColor(clusterId),
     };
   }
@@ -558,13 +612,12 @@
     if (popover) popover.classList.add('hidden');
   }
 
-  function nodeRadius(node) {
-    if (hasAnchorOverlay(node)) return 8 + Number(node.anchor_score) * 4;
+  function nodeRadius() {
     return 9;
   }
 
-  function hoverNodeRadius(node) {
-    return nodeRadius(node) + 3;
+  function hoverNodeRadius() {
+    return 12;
   }
 
   function hasSemanticCoordinates(nodes) {
@@ -641,12 +694,15 @@
       const path = d3.line().curve(d3.curveCatmullRomClosed.alpha(0.65))(hull);
       const averageX = group.members.reduce((sum, node) => sum + node.x, 0) / group.members.length;
       const bottom = Math.max(...group.members.map((node) => node.y)) + regionPadding;
-      const label = displayClusterLabel(clusterLabel(group.id, meta), compact ? 27 : 38);
+      const fullLabel = clusterLabel(group.id, meta);
+      const label = displayClusterLabel(fullLabel, compact ? 27 : 38);
       return {
         ...group,
         path,
         color: clusterColor(group.id),
+        fullLabel,
         label,
+        title: clusterRegionTitle(group.id, meta),
         labelX: Math.max(64, Math.min(width - 64, averageX)),
         labelY: Math.max(26, Math.min(height - 24, bottom - 14)),
         labelWidth: Math.max(76, Math.min(compact ? 190 : 250, label.length * 6.2 + 22)),
@@ -671,7 +727,14 @@
       .data(regions, (region) => region.id)
       .join('g')
       .attr('data-cluster-label', (region) => region.id)
+      .attr('data-full-label', (region) => region.fullLabel)
+      .attr('aria-label', (region) => region.title)
+      .attr('pointer-events', 'all')
       .attr('transform', (region) => `translate(${region.labelX}, ${region.labelY})`);
+
+    labels
+      .append('title')
+      .text((region) => region.title);
 
     labels
       .append('rect')
@@ -732,29 +795,56 @@
     const legend = document.getElementById(legendId);
     if (!legend) return;
 
-    const anchor = meta.anchor && typeof meta.anchor === 'object' ? meta.anchor : null;
-    if (anchor?.label) {
+    const anchor = anchorMetadata(meta);
+    if (anchor) {
+      const rankedNodes = anchorRankedNodes(nodes);
+      legend.dataset.legendMode = 'anchor';
       legend.innerHTML = `
-        <div class="flex items-center gap-2">
-          <span class="h-2 w-2 rounded-full" style="background:${anchorOverlayColor(1)}"></span>
-          <span>Closer to ${escapeHtml(anchor.label)}</span>
-        </div>
-        <div class="flex items-center gap-2">
-          <span class="h-2 w-2 rounded-full" style="background:${anchorOverlayColor(0)}"></span>
-          <span>Farther</span>
+        <div class="flex min-w-0 flex-col gap-2 xl:flex-row xl:items-center xl:gap-5" data-anchor-lens>
+          <div class="flex shrink-0 flex-wrap items-center gap-2">
+            <span class="rounded border border-coral/20 bg-coral/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.16em] text-coral">Anchor lens:</span>
+            <span class="font-semibold text-stone-900">${escapeHtml(anchor.label)}</span>
+          </div>
+          <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-500">
+            <span class="inline-flex shrink-0 items-center gap-1.5" aria-label="Farther to closer color scale">
+              <span>Farther</span>
+              <span class="h-2 w-16 rounded-full" style="background:linear-gradient(90deg, ${anchorOverlayColor(0)}, ${anchorOverlayColor(1)})"></span>
+              <span>Closer</span>
+            </span>
+            <span>Node color shows relative closeness within this map. All nodes are the same size.</span>
+          </div>
+          ${rankedNodes.length ? `
+            <div class="flex min-w-0 flex-wrap items-center gap-1.5 xl:border-l xl:border-stone-200 xl:pl-5">
+              <span class="mr-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-stone-400">Closest</span>
+              <ol class="flex min-w-0 flex-wrap gap-1.5">
+                ${rankedNodes.map((node) => `
+                  <li class="inline-flex max-w-[11rem] items-center gap-1 rounded-full border border-stone-200 bg-paper px-2 py-0.5 text-[11px] font-medium text-stone-700" title="${escapeHtml(node.label)} — anchor rank #${anchorRank(node)}">
+                    <span class="shrink-0 text-stone-400">#${anchorRank(node)}</span>
+                    <span class="truncate">${escapeHtml(node.label)}</span>
+                  </li>
+                `).join('')}
+              </ol>
+            </div>
+          ` : ''}
         </div>
       `;
       return;
     }
 
+    legend.dataset.legendMode = 'clusters';
+
     const conceptSets = setLegendItems(meta);
     if (conceptSets.length) {
-      legend.innerHTML = conceptSets.map((conceptSet) => `
-        <div class="flex items-center gap-2">
-          <span class="h-2 w-2 rounded-full" style="background:${safeColor(conceptSet.color)}"></span>
-          <span>${escapeHtml(conceptSet.label)}</span>
+      legend.innerHTML = `
+        <div class="flex flex-wrap gap-x-4 gap-y-1.5">
+          ${conceptSets.map((conceptSet) => `
+            <div class="flex items-center gap-2">
+              <span class="h-2 w-2 rounded-full" style="background:${safeColor(conceptSet.color)}"></span>
+              <span>${escapeHtml(conceptSet.label)}</span>
+            </div>
+          `).join('')}
         </div>
-      `).join('');
+      `;
       return;
     }
 
@@ -762,12 +852,16 @@
       id: group.id,
       label: clusterLabel(group.id, meta),
     }));
-    legend.innerHTML = clusters.map((cluster) => `
-      <div class="flex items-center gap-2">
-        <span class="h-2 w-2 rounded-full" style="background:${clusterColor(cluster.id)}"></span>
-        <span>${escapeHtml(cluster.label)}</span>
+    legend.innerHTML = `
+      <div class="flex flex-wrap gap-x-4 gap-y-1.5">
+        ${clusters.map((cluster) => `
+          <div class="flex items-center gap-2">
+            <span class="h-2 w-2 rounded-full" style="background:${clusterColor(cluster.id)}"></span>
+            <span>${escapeHtml(cluster.label)}</span>
+          </div>
+        `).join('')}
       </div>
-    `).join('');
+    `;
   }
 
   function setLegendItems(meta) {
@@ -783,6 +877,41 @@
     return node && Number.isFinite(Number(node.anchor_score));
   }
 
+  function anchorMetadata(meta) {
+    const anchor = meta?.anchor && typeof meta.anchor === 'object' ? meta.anchor : null;
+    return anchor && String(anchor.label || '').trim() ? anchor : null;
+  }
+
+  function anchorRank(node) {
+    const rank = Number(node?.anchor_rank);
+    return Number.isInteger(rank) && rank > 0 ? rank : null;
+  }
+
+  function anchorRankedNodes(nodes) {
+    return nodes
+      .filter((node) => anchorRank(node) !== null)
+      .slice()
+      .sort((left, right) => (
+        anchorRank(left) - anchorRank(right)
+        || String(left.label || '').localeCompare(String(right.label || ''))
+      ))
+      .slice(0, 6);
+  }
+
+  function nodeTitle(node, meta) {
+    const anchor = anchorMetadata(meta);
+    const rank = anchorRank(node);
+    if (!anchor || rank === null) return String(node.label || '');
+    return `${node.label} — anchor rank #${rank} for closeness to ${anchor.label}`;
+  }
+
+  function nodeAccessibleLabel(node, meta, nodeCount) {
+    const anchor = anchorMetadata(meta);
+    const rank = anchorRank(node);
+    if (!anchor || rank === null) return String(node.label || '');
+    return `${node.label}. Anchor lens rank ${rank} of ${nodeCount} for relative closeness to ${anchor.label}.`;
+  }
+
   function anchorOverlayColor(value) {
     const score = Math.max(0, Math.min(1, Number(value)));
     return window.d3.interpolateRgb('#A8A29E', '#FB7185')(score);
@@ -790,7 +919,7 @@
 
   function anchorDetailRows(node, meta) {
     if (!hasAnchorOverlay(node)) return [];
-    const anchor = meta?.anchor && typeof meta.anchor === 'object' ? meta.anchor : {};
+    const anchor = anchorMetadata(meta) || {};
     const rows = [];
     if (anchor.label) {
       rows.push({ label: 'Anchor', value: anchor.label });
@@ -798,8 +927,8 @@
     if (Number.isFinite(Number(node.anchor_similarity))) {
       rows.push({ label: 'Anchor closeness', value: formatSimilarity(node.anchor_similarity) });
     }
-    if (Number.isFinite(Number(node.anchor_rank))) {
-      rows.push({ label: 'Anchor rank', value: `#${Number(node.anchor_rank)}` });
+    if (anchorRank(node) !== null) {
+      rows.push({ label: 'Anchor rank', value: `#${anchorRank(node)}` });
     }
     return rows;
   }

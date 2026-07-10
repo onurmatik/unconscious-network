@@ -44,7 +44,7 @@ stemming, dictionaries, translated labels, or category rules.
 6. Choose deterministic average-linkage clusters using silhouette across a
    bounded candidate count. Weak/equidistant structure remains one cluster.
 7. Persist raw and relative pair values, 2D coordinates, cluster membership,
-   member-derived summaries, projection stress, and neighbor preservation.
+   member/exemplar summaries, projection stress, and neighbor preservation.
 
 Set-centering deliberately makes the layout relative to the current set.
 Raw cosine values remain available for comparisons that need a stable model
@@ -55,15 +55,35 @@ scale across maps.
 For new semantic snapshots, the browser treats the persisted MDS coordinates
 as the layout source of truth instead of running another force simulation.
 Pastel regions wrap each geometric cluster, and their labels come from the
-cluster's representative concepts in `meta.clusters`; the UI does not assign
-fixed domain names such as "animals" or "perception". The same labels appear
-in the legend and owner item list so readers can connect the visual field back
-to individual concepts. The renderer accepts only the
+service annotation layer in `meta.clusters`. After cluster membership is fixed,
+the AI receives each cluster's member labels and private helper descriptions
+and returns a short shared-property label plus a rationale. It cannot change
+membership. Labels made only from member names, `+N` summaries, generic group
+names, duplicates, or incomplete cluster-id coverage are rejected; the request
+is retried once and then fails visibly rather than silently restoring the old
+member-list label. Geometry-derived representatives and full membership remain
+persisted for inspection. The same explanatory labels appear in the region,
+legend, and owner item list; rationale appears in tooltip/detail surfaces. The
+renderer accepts only the
 `set_centered_angular_mds_v1` contract. Missing D3, invalid coordinates,
 incomplete pair geometry, or a legacy layout model produces an explicit error;
 there is no alternate renderer or force-layout path.
 Migration `maps.0002_delete_legacy_graphs` removes pre-contract maps rather
 than translating them at read time.
+
+## Anchor lens
+
+An optional anchor is embedded with the same provider/model as the map and
+compared with every stored node embedding using raw cosine similarity. The
+service preserves the user's exact anchor label; the model may add only a
+private helper description. Within-map min-max scores drive a farther-to-closer
+color scale, while raw similarity and deterministic rank remain inspectable.
+
+The anchor is an overlay, not an MDS member. It cannot change node coordinates,
+pair distances, cluster membership, or cluster labels. The graph therefore
+keeps every node at the same base radius and shows anchor name, color scale, and
+closest ranks in a persistent bar. This avoids presenting anchor closeness as
+node importance or centrality.
 
 ## Embedding provider and dimensions
 

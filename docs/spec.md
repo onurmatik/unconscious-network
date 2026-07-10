@@ -71,6 +71,11 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
   invent meanings for unknown or coined tokens.
 - Require exact output cardinality and non-empty descriptions; retry a fixed
   list once and fail visibly if any label still lacks context.
+- After geometry fixes cluster membership, generate one short, discriminative
+  thematic label and rationale for every cluster from its member labels and
+  private descriptions. Reject member-name enumerations, count suffixes,
+  generic names, duplicate labels, and incomplete cluster-id coverage; retry
+  once and fail visibly if the contract is still incomplete.
 - Embed all final terms together before graph construction.
 
 ### Frontend
@@ -78,8 +83,14 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
 - Use Django templates, vanilla JavaScript, and Tailwind CSS.
 - Render new semantic snapshots directly from their persisted MDS coordinates;
   do not let force simulation overwrite the projection.
-- Show cluster-reading regions and content-derived labels from `meta.clusters`
-  in the canvas, legend, and owner item list.
+- Show cluster-reading regions and AI-generated explanatory labels from
+  `meta.clusters` in the canvas, legend, and owner item list. Preserve the
+  geometry-derived member/exemplar metadata and expose each label's rationale
+  in detail/tooltip surfaces.
+- Preserve an optional anchor's exact user-entered label. Treat it as a ranked
+  color lens over the fixed graph, never as a synthetic MDS node: show the
+  anchor, farther-to-closer scale, and closest ranks in a persistent bar while
+  keeping every base node the same size.
 - Keep semantic node coordinates immutable during label layout. Place measured
   text boxes around those fixed nodes with deterministic collision avoidance,
   treating other nodes and cluster-label pills as obstacles.

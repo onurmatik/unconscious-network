@@ -31,6 +31,7 @@ MIN_CONCEPTS = 2
 SEMANTIC_MDS_LAYOUT = "set_centered_angular_mds_v1"
 EMBEDDING_INPUT_VERSION = "label_description_v1"
 DESCRIPTION_CONTEXT_VERSION = "semantic_neighborhood_single_sense_v2"
+CLUSTER_LABEL_VERSION = "ai_discriminative_cluster_labels_v1"
 UNKNOWN_EMBEDDING_DESCRIPTION = "unknown or coined term; meaning not established by this list"
 EMBEDDING_DESCRIPTION_GUIDANCE = (
     "Write embedding-helper descriptions for semantic geometry, not prose. Silently inspect the full element "
@@ -131,6 +132,13 @@ class SeedInterpretation:
 class AnchorSuggestion:
     label: str
     rationale: str = ""
+
+
+@dataclass(frozen=True)
+class ClusterInterpretation:
+    cluster_id: int
+    label: str
+    rationale: str
 
 
 def normalize_label(value: str) -> str:
@@ -1005,15 +1013,306 @@ def _geometry_distance_records(geometry: SemanticGeometryResult) -> list[dict[st
     ]
 
 
-def _geometry_cluster_metadata(geometry: SemanticGeometryResult) -> list[dict[str, Any]]:
+def _member_derived_cluster_label(summary) -> str:
+    label = " · ".join(summary.representative_labels)
+    hidden_count = summary.size - len(summary.representative_labels)
+    return f"{label} +{hidden_count}" if hidden_count else label
+
+
+def _geometry_cluster_metadata(
+    geometry: SemanticGeometryResult,
+    interpretations: dict[int, ClusterInterpretation] | None = None,
+) -> list[dict[str, Any]]:
     clusters = []
+    interpretations = interpretations or {}
     for summary in geometry.clusters:
         payload = summary.as_dict()
-        label = " · ".join(summary.representative_labels)
-        hidden_count = summary.size - len(summary.representative_labels)
-        payload["label"] = f"{label} +{hidden_count}" if hidden_count else label
+        interpretation = interpretations.get(summary.id)
+        if interpretation:
+            payload.update(
+                {
+                    "label": interpretation.label,
+                    "rationale": interpretation.rationale,
+                    "label_source": CLUSTER_LABEL_VERSION,
+                }
+            )
+        else:
+            payload.update(
+                {
+                    "label": _member_derived_cluster_label(summary),
+                    "rationale": "",
+                    "label_source": "representative_members_v1",
+                }
+            )
         clusters.append(payload)
     return clusters
+
+
+def _cluster_metadata_after_local_item_change(
+    geometry: SemanticGeometryResult,
+    previous_clusters: Any,
+) -> tuple[list[dict[str, Any]], bool]:
+    clusters = _geometry_cluster_metadata(geometry)
+    if not isinstance(previous_clusters, list):
+        return clusters, False
+
+    annotated_previous = []
+    for previous in previous_clusters:
+        if (
+            isinstance(previous, dict)
+            and previous.get("label_source") == CLUSTER_LABEL_VERSION
+            and previous.get("label")
+            and previous.get("rationale")
+            and isinstance(previous.get("member_labels"), list)
+        ):
+            annotated_previous.append(
+                (
+                    {normalize_label(str(label)) for label in previous["member_labels"]},
+                    previous,
+                )
+            )
+
+    if not annotated_previous:
+        return clusters, False
+
+    used_labels: set[str] = set()
+    stale = False
+    for cluster in clusters:
+        member_labels = {
+            normalize_label(str(label))
+            for label in cluster.get("member_labels", [])
+        }
+        candidates = [
+            (previous_members, previous)
+            for previous_members, previous in annotated_previous
+            if member_labels and member_labels.issubset(previous_members)
+        ]
+        candidates.sort(key=lambda item: (len(item[0]), normalize_label(str(item[1]["label"]))))
+        if candidates:
+            previous = candidates[0][1]
+            normalized_previous_label = normalize_label(str(previous["label"]))
+            if normalized_previous_label not in used_labels:
+                cluster.update(
+                    {
+                        "label": str(previous["label"]),
+                        "rationale": str(previous["rationale"]),
+                        "label_source": CLUSTER_LABEL_VERSION,
+                    }
+                )
+                used_labels.add(normalized_previous_label)
+                continue
+        stale = True
+    return clusters, stale
+
+
+def interpret_semantic_clusters(
+    geometry: SemanticGeometryResult,
+    terms: list[ConceptTerm],
+    *,
+    title: str = "",
+    raw_input: str = "",
+    client: Any,
+) -> dict[int, ClusterInterpretation]:
+    if not hasattr(client, "responses"):
+        raise GraphInputError("AI cluster labeling requires a Responses API client.")
+
+    terms_by_id = {str(index): term for index, term in enumerate(terms)}
+    request_clusters = []
+    for summary in geometry.clusters:
+        request_clusters.append(
+            {
+                "cluster_id": summary.id,
+                "members": [
+                    {
+                        "label": terms_by_id[str(member_id)].label,
+                        "description": terms_by_id[str(member_id)].description,
+                    }
+                    for member_id in summary.member_ids
+                ],
+            }
+        )
+
+    validation_feedback: list[str] = []
+    for _attempt in range(2):
+        try:
+            response = client.responses.create(
+                model=getattr(settings, "OPENAI_EXPANSION_MODEL", "gpt-5-mini"),
+                instructions=(
+                    "Name already-computed semantic clusters for a reader. Do not change memberships or invent new "
+                    "clusters. For every cluster, write a concise label that states the shared semantic property that "
+                    "best explains why those members are grouped together and distinguishes them from the other "
+                    "clusters in this map. The property must positively apply to every member; never justify a cluster "
+                    "by calling its members contrasting, divergent, mixed, assorted, outliers, exceptions, or merely "
+                    "included for comparison. Prefer a supported shared role, political tendency, geography, period, "
+                    "domain, function, or relationship over a summary of their differences. Use a short thematic "
+                    "phrase, normally two to six words; use a plural or collective phrase when the cluster has more "
+                    "than one member. Never build a label "
+                    "from member names, never append a member count, and never use generic labels such as Cluster, "
+                    "Group, Other, or Miscellaneous. For a singleton, use its defining trait from the supplied private "
+                    "description instead of merely repeating its name. Add one short rationale grounded only in the "
+                    "supplied labels and private descriptions. Use the map's language when it is clear; otherwise use "
+                    "concise English. Return every supplied cluster_id exactly once."
+                ),
+                input=json.dumps(
+                    {
+                        "title": title,
+                        "raw_input": raw_input,
+                        "clusters": request_clusters,
+                        "retry_feedback": validation_feedback,
+                    },
+                    ensure_ascii=False,
+                ),
+                max_output_tokens=max(700, len(request_clusters) * 220),
+                reasoning={"effort": "low"},
+                store=False,
+                text={
+                    "verbosity": "low",
+                    "format": {
+                        "type": "json_schema",
+                        "name": "semantic_cluster_labels",
+                        "strict": True,
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["clusters"],
+                            "properties": {
+                                "clusters": {
+                                    "type": "array",
+                                    "minItems": len(request_clusters),
+                                    "maxItems": len(request_clusters),
+                                    "items": {
+                                        "type": "object",
+                                        "additionalProperties": False,
+                                        "required": ["cluster_id", "label", "rationale"],
+                                        "properties": {
+                                            "cluster_id": {"type": "integer"},
+                                            "label": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 60,
+                                            },
+                                            "rationale": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 240,
+                                            },
+                                        },
+                                    },
+                                }
+                            },
+                        },
+                    },
+                },
+            )
+            payload = _load_expansion_json(getattr(response, "output_text", "") or "")
+        except Exception:
+            payload = None
+
+        values = payload.get("clusters") if isinstance(payload, dict) else None
+        interpretations, validation_feedback = _clean_cluster_interpretations(values, geometry)
+        if not validation_feedback:
+            return interpretations
+
+    raise GraphInputError(
+        "AI cluster labeling did not return a complete set of explanatory labels. Regenerate the map to try again."
+    )
+
+
+def _clean_cluster_interpretations(
+    values: Any,
+    geometry: SemanticGeometryResult,
+) -> tuple[dict[int, ClusterInterpretation], list[str]]:
+    expected = {summary.id: summary for summary in geometry.clusters}
+    if not isinstance(values, list):
+        return {}, ["Return a clusters array."]
+
+    interpretations: dict[int, ClusterInterpretation] = {}
+    errors: list[str] = []
+    normalized_labels: set[str] = set()
+    for value in values:
+        if not isinstance(value, dict):
+            errors.append("Every cluster result must be an object.")
+            continue
+        cluster_id = value.get("cluster_id")
+        if not isinstance(cluster_id, int) or isinstance(cluster_id, bool) or cluster_id not in expected:
+            errors.append("Every cluster_id must match a supplied cluster.")
+            continue
+        if cluster_id in interpretations:
+            errors.append(f"Cluster {cluster_id} was returned more than once.")
+            continue
+
+        label = display_label(str(value.get("label") or ""))
+        rationale = display_label(str(value.get("rationale") or ""))
+        normalized = normalize_label(label)
+        if not label or not rationale:
+            errors.append(f"Cluster {cluster_id} needs both a label and rationale.")
+            continue
+        if len(label) > 60 or len(rationale) > 240:
+            errors.append(f"Cluster {cluster_id} label or rationale is too long.")
+            continue
+        if normalized in normalized_labels:
+            errors.append("Cluster labels must be distinct.")
+            continue
+        if _cluster_label_is_generic(label):
+            errors.append(f"Cluster {cluster_id} has a generic label.")
+            continue
+        if _cluster_interpretation_denies_shared_property(label, rationale):
+            errors.append(f"Cluster {cluster_id} must name one property shared by every member.")
+            continue
+        if _cluster_label_uses_only_member_names(label, expected[cluster_id]):
+            errors.append(f"Cluster {cluster_id} label lists members instead of explaining their commonality.")
+            continue
+
+        normalized_labels.add(normalized)
+        interpretations[cluster_id] = ClusterInterpretation(
+            cluster_id=cluster_id,
+            label=label,
+            rationale=rationale,
+        )
+
+    missing_ids = sorted(set(expected) - set(interpretations))
+    if missing_ids:
+        errors.append(f"Missing valid cluster ids: {', '.join(str(value) for value in missing_ids)}.")
+    if len(values) != len(expected):
+        errors.append(f"Return exactly {len(expected)} cluster results.")
+    return interpretations, errors
+
+
+def _cluster_label_is_generic(label: str) -> bool:
+    normalized = normalize_label(label).strip(" .:-_")
+    words = re.findall(r"[^\W_]+", normalized, flags=re.UNICODE)
+    return bool(
+        re.search(r"\+\s*\d+", label)
+        or len([word for word in words if not word.isdigit()]) > 8
+        or {"cluster", "group", "other", "others", "misc", "miscellaneous"}.intersection(words)
+    )
+
+
+def _cluster_label_uses_only_member_names(label: str, summary) -> bool:
+    label_tokens = [
+        token.casefold()
+        for token in re.findall(r"[^\W_]+", label, flags=re.UNICODE)
+        if not token.isdigit()
+    ]
+    member_tokens = {
+        token.casefold()
+        for member_label in summary.member_labels
+        for token in re.findall(r"[^\W_]+", member_label, flags=re.UNICODE)
+    }
+    return bool(label_tokens) and set(label_tokens).issubset(member_tokens)
+
+
+def _cluster_interpretation_denies_shared_property(label: str, rationale: str) -> bool:
+    normalized = normalize_label(f"{label} {rationale}")
+    return bool(
+        re.search(
+            r"\b(?:contrast|contrasting|divergent|mixed|assorted|outlier|outliers|exception|exceptions|outside|while|whereas|versus)\b"
+            r"|\bincluded\s+(?:only\s+)?for\s+(?:contrast|comparison)\b"
+            r"|\b(?:do(?:es)?\s+not|not)\s+shar(?:e|ing)\b"
+            r"|\bdiffer(?:ent|ing|s)?\b",
+            normalized,
+        )
+    )
 
 
 def generate_graph_payload(
@@ -1075,13 +1374,29 @@ def generate_graph_payload_from_terms(
     mode_settings = relationship_mode_settings(mode)
 
     embedding_provider = str(getattr(settings, "EMBEDDING_PROVIDER", "openai")).strip().casefold()
-    embedding_client = embedding_client or (openai_client if embedding_provider == "openai" else None)
+    if embedding_provider == "cohere":
+        embedding_model = getattr(settings, "COHERE_EMBEDDING_MODEL", "embed-multilingual-v3.0")
+        embedding_input_type = getattr(settings, "COHERE_EMBEDDING_INPUT_TYPE", "clustering")
+    elif embedding_provider == "openai":
+        embedding_model = getattr(settings, "OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
+        embedding_input_type = "default"
+    else:
+        raise OpenAISetupError(f"Unsupported EMBEDDING_PROVIDER: {embedding_provider}.")
+    if embedding_client is None:
+        embedding_client = openai_client if embedding_provider == "openai" else _cohere_client()
     embeddings = embed_terms(terms, client=embedding_client)
     if len(embeddings) != len(terms):
         raise GraphInputError("Embedding response did not match the concept count.")
     geometry = semantic_geometry_for_embeddings(
         embeddings,
         [term.label for term in terms],
+    )
+    cluster_interpretations = interpret_semantic_clusters(
+        geometry,
+        terms,
+        title=title,
+        raw_input=raw_input,
+        client=openai_client,
     )
 
     edge_records = build_edge_records(
@@ -1105,6 +1420,8 @@ def generate_graph_payload_from_terms(
         anchor=anchor,
         terms=terms,
         client=openai_client,
+        embedding_client=embedding_client,
+        embedding_model=embedding_model,
     )
     anchor_suggestions = suggest_anchor_concepts(
         terms,
@@ -1120,16 +1437,6 @@ def generate_graph_payload_from_terms(
         top_k=mode_settings["top_k"],
     )
 
-    embedding_model = (
-        getattr(settings, "COHERE_EMBEDDING_MODEL", "embed-multilingual-v3.0")
-        if embedding_provider == "cohere"
-        else getattr(settings, "OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
-    )
-    embedding_input_type = (
-        getattr(settings, "COHERE_EMBEDDING_INPUT_TYPE", "clustering")
-        if embedding_provider == "cohere"
-        else "default"
-    )
     model_metadata = {
         "embedding_provider": embedding_provider,
         "embedding_model": embedding_model,
@@ -1151,7 +1458,8 @@ def generate_graph_payload_from_terms(
         "final_count": len(terms),
         "described_count": len([term for term in terms if term.description]),
         **geometry.metadata,
-        "clusters": _geometry_cluster_metadata(geometry),
+        "clusters": _geometry_cluster_metadata(geometry, cluster_interpretations),
+        "cluster_label_version": CLUSTER_LABEL_VERSION,
         "input_mode": normalize_input_mode(input_mode),
         "expansion_mode": EXPANSION_MODE_CONTEXTUAL_HYBRID,
         "anchor_suggestions": anchor_suggestion_payload(anchor_suggestions),
@@ -1296,14 +1604,28 @@ def apply_anchor_overlay(
     anchor: str,
     terms: list[ConceptTerm],
     client: Any,
+    embedding_client: Any | None = None,
+    embedding_model: str = "",
 ) -> dict[str, Any]:
     anchor_label = normalize_anchor_label(anchor)
     if not anchor_label:
         clear_anchor_overlay(node_records)
         return {}
 
+    embedding_provider = str(getattr(settings, "EMBEDDING_PROVIDER", "openai")).strip().casefold()
+    if embedding_provider not in {"openai", "cohere"}:
+        raise OpenAISetupError(f"Unsupported EMBEDDING_PROVIDER: {embedding_provider}.")
+    if embedding_client is None:
+        embedding_client = client if embedding_provider == "openai" else _cohere_client()
+    if not embedding_model:
+        embedding_model = (
+            getattr(settings, "COHERE_EMBEDDING_MODEL", "embed-multilingual-v3.0")
+            if embedding_provider == "cohere"
+            else getattr(settings, "OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
+        )
+
     anchor_term = describe_anchor_context(anchor_label, terms, client=client)
-    anchor_embeddings = embed_terms([anchor_term], client=client)
+    anchor_embeddings = embed_terms([anchor_term], client=embedding_client)
     if not anchor_embeddings:
         return {}
     anchor_embedding = anchor_embeddings[0]
@@ -1340,11 +1662,14 @@ def apply_anchor_overlay(
         record["projection_metadata"] = projection
 
     return {
-        "label": anchor_term.label,
+        "label": anchor_label,
         "embedding_text": embedding_input(anchor_term),
-        "model": getattr(settings, "OPENAI_EMBEDDING_MODEL", "text-embedding-3-small"),
+        "model": embedding_model,
         "similarity_min": round(similarity_min, 6),
         "similarity_max": round(similarity_max, 6),
+        "similarity_metric": "cosine",
+        "score_method": "within_map_min_max",
+        "rank_method": "descending_similarity",
     }
 
 
@@ -1402,10 +1727,9 @@ def describe_anchor_context(anchor_label: str, terms: list[ConceptTerm], *, clie
 
     if not isinstance(payload, dict):
         payload = {}
-    described_label = clean_label(_entry_label(payload)) or label
     return ConceptTerm(
-        label=described_label,
-        normalized_label=normalize_label(described_label),
+        label=label,
+        normalized_label=normalize_label(label),
         source_type=ConceptNode.SOURCE_USER,
         description=clean_description(_entry_description(payload)),
     )
@@ -1727,6 +2051,30 @@ def strict_graph_json_payload(
         cluster_ids.add(cluster_id)
     if any(node["cluster"] not in cluster_ids for node in payload["nodes"]):
         raise GraphInputError("Semantic graph node clusters do not match meta.clusters.")
+
+    anchor = payload["meta"].get("anchor")
+    if anchor is not None:
+        if not isinstance(anchor, dict) or not isinstance(anchor.get("label"), str) or not anchor["label"].strip():
+            raise GraphInputError("Semantic graph anchor metadata is invalid.")
+        for node in payload["nodes"]:
+            score = node.get("anchor_score")
+            similarity = node.get("anchor_similarity")
+            rank = node.get("anchor_rank")
+            if (
+                not _is_finite_number(score)
+                or not 0.0 <= float(score) <= 1.0
+                or not _is_finite_number(similarity)
+                or not -1.0 <= float(similarity) <= 1.0
+                or not isinstance(rank, int)
+                or isinstance(rank, bool)
+            ):
+                raise GraphInputError("Every anchored node needs a bounded score, cosine similarity, and integer rank.")
+        ranked_nodes = sorted(
+            payload["nodes"],
+            key=lambda node: (-float(node["anchor_similarity"]), str(node.get("label") or "")),
+        )
+        if any(node["anchor_rank"] != rank for rank, node in enumerate(ranked_nodes, start=1)):
+            raise GraphInputError("Semantic graph anchor ranks do not match descending similarity.")
     return payload
 
 
@@ -2057,6 +2405,7 @@ def remove_map_draft_element(concept_map: ConceptMap, *, element_index: int) -> 
 
     embeddings = _embeddings_from_node_records(remaining_records)
     model_metadata = _draft_metadata_after_local_item_change(concept_map, remaining_records)
+    previous_clusters = model_metadata.get("clusters")
     geometry = semantic_geometry_for_embeddings(
         embeddings,
         [str(record["label"]) for record in remaining_records],
@@ -2071,7 +2420,15 @@ def remove_map_draft_element(concept_map: ConceptMap, *, element_index: int) -> 
     _apply_semantic_geometry_to_node_records(remaining_records, geometry)
     _refresh_node_degrees(remaining_records, remaining_edges)
     model_metadata.update(geometry.metadata)
-    model_metadata["clusters"] = _geometry_cluster_metadata(geometry)
+    cluster_metadata, cluster_labels_stale = _cluster_metadata_after_local_item_change(
+        geometry,
+        previous_clusters,
+    )
+    model_metadata["clusters"] = cluster_metadata
+    if cluster_labels_stale:
+        model_metadata["cluster_labels_stale"] = True
+    else:
+        model_metadata.pop("cluster_labels_stale", None)
     model_metadata["embedding_dimensions"] = len(embeddings[0])
     model_metadata["embedding_input_version"] = EMBEDDING_INPUT_VERSION
     if model_metadata.get("anchor"):

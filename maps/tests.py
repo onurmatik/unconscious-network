@@ -1,5 +1,6 @@
 import json
 import math
+import re
 from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -12,6 +13,7 @@ from django.utils import timezone
 from .models import ConceptMap, ConceptMapVersion, MapOfDaySelection
 from .services import (
     ConceptTerm,
+    CLUSTER_LABEL_VERSION,
     EXPANSION_MODE_CONTEXTUAL_HYBRID,
     GraphInputError,
     SEMANTIC_MDS_LAYOUT,
@@ -26,11 +28,13 @@ from .services import (
     generate_graph_payload,
     generate_graph_payload_from_terms,
     interpret_seed,
+    interpret_semantic_clusters,
     embed_terms,
     map_of_day_version,
     parse_concepts,
     publish_map,
     remove_map_draft_element,
+    semantic_geometry_for_embeddings,
     strict_graph_json_payload,
     terms_from_element_payload,
     update_map_draft,
@@ -39,9 +43,36 @@ from .services import (
 )
 
 
+def fake_semantic_cluster_labels(kwargs):
+    payload = json.loads(kwargs.get("input") or "{}")
+    clusters = []
+    for cluster in payload.get("clusters", []):
+        cluster_id = int(cluster["cluster_id"])
+        labels = {str(member.get("label") or "").casefold() for member in cluster.get("members", [])}
+        if labels & {"liberty", "authority", "law", "revolution"}:
+            base_label = "Freedom and institutional power"
+        elif labels & {"cat", "dog", "fish", "hamster"}:
+            base_label = "Companion animal roles"
+        elif labels & {"memory", "dream", "shadow", "myth"}:
+            base_label = "Memory and symbolic imagination"
+        else:
+            base_label = "Shared semantic context"
+        clusters.append(
+            {
+                "cluster_id": cluster_id,
+                "label": f"{base_label} {cluster_id + 1}",
+                "rationale": "These members share a distinct modeled semantic context within this map.",
+            }
+        )
+    return SimpleNamespace(output_text=json.dumps({"clusters": clusters}))
+
+
 class FakeOpenAI:
     class Responses:
         def create(self, **kwargs):
+            schema_name = kwargs.get("text", {}).get("format", {}).get("name")
+            if schema_name == "semantic_cluster_labels":
+                return fake_semantic_cluster_labels(kwargs)
             return SimpleNamespace(output_text='{"concepts": ["shadow", "memory", "myth"]}')
 
     class Embeddings:
@@ -192,11 +223,14 @@ class SeedOpenAI(FakeOpenAI):
                 return SimpleNamespace(
                     output_text=json.dumps(
                         {
-                            "label": payload.get("anchor", "freedom"),
+                            "label": f"{payload.get('anchor', 'freedom')} (contextualized)",
                             "description": f"{payload.get('anchor', 'freedom')} as a contextual reference concept",
                         }
                     )
                 )
+
+            if schema_name == "semantic_cluster_labels":
+                return fake_semantic_cluster_labels(kwargs)
 
             return SimpleNamespace(output_text="{}")
 
@@ -259,6 +293,197 @@ class GraphServiceTests(TestCase):
         self.assertEqual(payload["model_metadata"]["embedding_input_type"], "clustering")
         self.assertEqual(payload["model_metadata"]["embedding_dimensions"], 3)
 
+    @override_settings(
+        EMBEDDING_PROVIDER="cohere",
+        COHERE_EMBEDDING_MODEL="embed-multilingual-v3.0",
+        COHERE_EMBEDDING_INPUT_TYPE="clustering",
+        COHERE_EMBEDDING_DIMENSIONS=None,
+    )
+    @patch("maps.services._cohere_client")
+    def test_cohere_anchor_overlay_uses_embedding_client_and_model(self, cohere_client_factory):
+        cohere_client = FakeCohere()
+        cohere_client_factory.return_value = cohere_client
+        terms = [
+            ConceptTerm("liberty", "liberty", "user", "freedom from domination"),
+            ConceptTerm("authority", "authority", "user", "legitimate power over others"),
+            ConceptTerm("law", "law", "user", "formal order"),
+        ]
+
+        payload = generate_graph_payload_from_terms(
+            terms,
+            title="Anchor Test",
+            raw_input="liberty\nauthority\nlaw",
+            anchor="freedom",
+            client=SeedOpenAI(),
+        )
+
+        cohere_client_factory.assert_called_once_with()
+        self.assertEqual(len(cohere_client.requests), 2)
+        self.assertEqual(
+            cohere_client.requests[1]["texts"],
+            ["freedom: freedom as a contextual reference concept"],
+        )
+        self.assertEqual(
+            payload["graph_json"]["meta"]["anchor"]["model"],
+            "embed-multilingual-v3.0",
+        )
+
+    def test_cluster_label_request_includes_every_member_label_and_description(self):
+        terms = [
+            ConceptTerm("liberty", "liberty", "user", "freedom from domination"),
+            ConceptTerm("authority", "authority", "user", "legitimate power over others"),
+            ConceptTerm("law", "law", "user", "formal institutional order"),
+        ]
+        geometry = semantic_geometry_for_embeddings(
+            [[1.0, 0.0, 0.0], [0.1, 0.95, 0.0], [0.7, 0.3, 0.1]],
+            [term.label for term in terms],
+        )
+
+        class RecordingResponses:
+            def __init__(self):
+                self.calls = []
+
+            def create(self, **kwargs):
+                self.calls.append(kwargs)
+                return fake_semantic_cluster_labels(kwargs)
+
+        responses = RecordingResponses()
+        interpretations = interpret_semantic_clusters(
+            geometry,
+            terms,
+            title="Freedom and authority",
+            raw_input="liberty, authority, law",
+            client=SimpleNamespace(responses=responses),
+        )
+
+        request = json.loads(responses.calls[0]["input"])
+        requested_members = {
+            member["label"]: member["description"]
+            for cluster in request["clusters"]
+            for member in cluster["members"]
+        }
+        self.assertEqual(
+            requested_members,
+            {term.label: term.description for term in terms},
+        )
+        self.assertEqual(set(interpretations), {cluster.id for cluster in geometry.clusters})
+        schema = responses.calls[0]["text"]["format"]["schema"]["properties"]["clusters"]
+        self.assertEqual(schema["minItems"], len(geometry.clusters))
+        self.assertEqual(schema["maxItems"], len(geometry.clusters))
+
+    def test_cluster_label_generation_retries_then_rejects_member_enumerations(self):
+        terms = [
+            ConceptTerm("liberty", "liberty", "user", "freedom from domination"),
+            ConceptTerm("authority", "authority", "user", "legitimate power over others"),
+            ConceptTerm("law", "law", "user", "formal institutional order"),
+        ]
+        geometry = semantic_geometry_for_embeddings(
+            [[1.0, 0.0, 0.0], [0.1, 0.95, 0.0], [0.7, 0.3, 0.1]],
+            [term.label for term in terms],
+        )
+
+        class InvalidResponses:
+            def __init__(self):
+                self.call_count = 0
+
+            def create(self, **kwargs):
+                self.call_count += 1
+                request = json.loads(kwargs["input"])
+                return SimpleNamespace(
+                    output_text=json.dumps(
+                        {
+                            "clusters": [
+                                {
+                                    "cluster_id": cluster["cluster_id"],
+                                    "label": " · ".join(
+                                        member["label"] for member in cluster["members"][:2]
+                                    ) + f" +{max(0, len(cluster['members']) - 2)}",
+                                    "rationale": "This output merely repeats member names.",
+                                }
+                                for cluster in request["clusters"]
+                            ]
+                        }
+                    )
+                )
+
+        responses = InvalidResponses()
+        with self.assertRaisesRegex(GraphInputError, "explanatory labels"):
+            interpret_semantic_clusters(
+                geometry,
+                terms,
+                client=SimpleNamespace(responses=responses),
+            )
+        self.assertEqual(responses.call_count, 2)
+
+    def test_cluster_label_generation_retries_labels_that_only_describe_contrast(self):
+        terms = [
+            ConceptTerm("liberty", "liberty", "user", "freedom from domination"),
+            ConceptTerm("authority", "authority", "user", "legitimate power over others"),
+            ConceptTerm("law", "law", "user", "formal institutional order"),
+        ]
+        geometry = semantic_geometry_for_embeddings(
+            [[1.0, 0.0, 0.0], [0.1, 0.95, 0.0], [0.7, 0.3, 0.1]],
+            [term.label for term in terms],
+        )
+
+        class RetryResponses:
+            def __init__(self):
+                self.calls = []
+
+            def create(self, **kwargs):
+                self.calls.append(kwargs)
+                if len(self.calls) == 2:
+                    return fake_semantic_cluster_labels(kwargs)
+                request = json.loads(kwargs["input"])
+                return SimpleNamespace(
+                    output_text=json.dumps(
+                        {
+                            "clusters": [
+                                {
+                                    "cluster_id": cluster["cluster_id"],
+                                    "label": f"Contrasting orientations {cluster['cluster_id'] + 1}",
+                                    "rationale": "These members are divergent and included for comparison.",
+                                }
+                                for cluster in request["clusters"]
+                            ]
+                        }
+                    )
+                )
+
+        responses = RetryResponses()
+        interpretations = interpret_semantic_clusters(
+            geometry,
+            terms,
+            client=SimpleNamespace(responses=responses),
+        )
+
+        self.assertEqual(len(responses.calls), 2)
+        retry_request = json.loads(responses.calls[1]["input"])
+        self.assertTrue(any("shared by every member" in item for item in retry_request["retry_feedback"]))
+        self.assertEqual(set(interpretations), {cluster.id for cluster in geometry.clusters})
+
+    def test_generated_cluster_metadata_uses_explanatory_labels_and_rationales(self):
+        terms = [
+            ConceptTerm("liberty", "liberty", "user", "freedom from domination"),
+            ConceptTerm("authority", "authority", "user", "legitimate power over others"),
+            ConceptTerm("law", "law", "user", "formal institutional order"),
+        ]
+
+        payload = generate_graph_payload_from_terms(
+            terms,
+            title="Freedom and authority",
+            raw_input="liberty, authority, law",
+            client=SeedOpenAI(),
+        )
+
+        clusters = payload["graph_json"]["meta"]["clusters"]
+        self.assertTrue(clusters)
+        self.assertTrue(all(cluster["label_source"] == CLUSTER_LABEL_VERSION for cluster in clusters))
+        self.assertTrue(all(cluster["rationale"] for cluster in clusters))
+        self.assertTrue(all("·" not in cluster["label"] for cluster in clusters))
+        self.assertTrue(all(not re.search(r"\+\d+", cluster["label"]) for cluster in clusters))
+        self.assertEqual(payload["model_metadata"]["cluster_label_version"], CLUSTER_LABEL_VERSION)
+
     def test_cosine_similarity_and_top_k_edges(self):
         self.assertAlmostEqual(cosine_similarity([1, 0], [1, 0]), 1.0)
         edges = build_edge_records(
@@ -313,6 +538,23 @@ class GraphServiceTests(TestCase):
         duplicate_node_graph["nodes"][1]["id"] = duplicate_node_graph["nodes"][0]["id"]
         with self.assertRaisesRegex(GraphInputError, "node ids must be unique strings"):
             strict_graph_json_payload(duplicate_node_graph, generated["node_records"])
+
+    def test_strict_graph_payload_rejects_invalid_anchor_scores_and_ranks(self):
+        generated = generate_graph_payload(
+            "liberty\nauthority\nlaw",
+            anchor="freedom",
+            client=SeedOpenAI(),
+        )
+
+        invalid_score_records = deepcopy(generated["node_records"])
+        invalid_score_records[0]["projection_metadata"]["anchor_score"] = 1.5
+        with self.assertRaisesRegex(GraphInputError, "bounded score"):
+            strict_graph_json_payload(generated["graph_json"], invalid_score_records)
+
+        invalid_rank_records = deepcopy(generated["node_records"])
+        invalid_rank_records[0]["projection_metadata"]["anchor_rank"] = 3
+        with self.assertRaisesRegex(GraphInputError, "ranks do not match"):
+            strict_graph_json_payload(generated["graph_json"], invalid_rank_records)
 
     @override_settings(OPENAI_EMBEDDING_MODEL="text-embedding-3-large", OPENAI_EMBEDDING_DIMENSIONS=1024)
     def test_embed_terms_forwards_supported_dimension_setting(self):
@@ -372,6 +614,9 @@ class GraphServiceTests(TestCase):
         self.assertEqual(payload["graph_json"]["meta"]["layout_model"], SEMANTIC_MDS_LAYOUT)
         self.assertNotIn("anchor_layout", payload["graph_json"]["meta"])
         self.assertEqual(payload["graph_json"]["meta"]["anchor"]["label"], "freedom")
+        self.assertTrue(payload["graph_json"]["meta"]["anchor"]["embedding_text"].startswith("freedom:"))
+        self.assertNotIn("contextualized", payload["graph_json"]["meta"]["anchor"]["embedding_text"])
+        self.assertEqual(payload["graph_json"]["meta"]["anchor"]["score_method"], "within_map_min_max")
         self.assertEqual(
             [suggestion["label"] for suggestion in payload["graph_json"]["meta"]["anchor_suggestions"]],
             ["security"],
@@ -379,6 +624,47 @@ class GraphServiceTests(TestCase):
         self.assertEqual(nodes[0]["anchor_rank"], 1)
         self.assertLess(nodes[1]["anchor_score"], nodes[0]["anchor_score"])
         self.assertNotIn("layout_role", nodes[0])
+
+    def test_anchor_overlay_preserves_base_geometry_and_cluster_labels(self):
+        terms = [
+            ConceptTerm("liberty", "liberty", "user", "freedom from domination"),
+            ConceptTerm("authority", "authority", "user", "legitimate power over others"),
+            ConceptTerm("law", "law", "user", "formal institutional order"),
+        ]
+        common = {
+            "title": "Freedom and authority",
+            "raw_input": "liberty, authority, law",
+        }
+
+        base = generate_graph_payload_from_terms(terms, client=SeedOpenAI(), **common)
+        anchored = generate_graph_payload_from_terms(
+            terms,
+            anchor="freedom",
+            client=SeedOpenAI(),
+            **common,
+        )
+
+        geometry_fields = ("id", "x", "y", "cluster")
+        self.assertEqual(
+            [[node[field] for field in geometry_fields] for node in base["graph_json"]["nodes"]],
+            [[node[field] for field in geometry_fields] for node in anchored["graph_json"]["nodes"]],
+        )
+        self.assertEqual(base["graph_json"]["distances"], anchored["graph_json"]["distances"])
+        self.assertEqual(
+            base["graph_json"]["meta"]["clusters"],
+            anchored["graph_json"]["meta"]["clusters"],
+        )
+        anchored_nodes = anchored["graph_json"]["nodes"]
+        self.assertEqual(
+            sorted(node["anchor_rank"] for node in anchored_nodes),
+            list(range(1, len(anchored_nodes) + 1)),
+        )
+        self.assertTrue(all(0.0 <= node["anchor_score"] <= 1.0 for node in anchored_nodes))
+        by_rank = sorted(anchored_nodes, key=lambda node: node["anchor_rank"])
+        self.assertEqual(
+            [node["anchor_similarity"] for node in by_rank],
+            sorted((node["anchor_similarity"] for node in anchored_nodes), reverse=True),
+        )
 
     def test_generate_graph_expands_and_dedupes_ai_terms(self):
         payload = generate_graph_payload(
@@ -415,6 +701,9 @@ class GraphServiceTests(TestCase):
         class DescribingOpenAI(FakeOpenAI):
             class Responses:
                 def create(self, **kwargs):
+                    schema_name = kwargs.get("text", {}).get("format", {}).get("name")
+                    if schema_name == "semantic_cluster_labels":
+                        return fake_semantic_cluster_labels(kwargs)
                     return SimpleNamespace(
                         output_text=(
                             '{"input_concepts":[{"label":"memory","description":"stored recollection"},'
@@ -608,7 +897,6 @@ class GraphServiceTests(TestCase):
     def test_remove_draft_element_recomputes_local_geometry_without_api_call(self, _client):
         owner = User.objects.create_user(username="remove-owner", password="test-pass")
         concept_map = create_map_draft(owner, title="Old", raw_input="cat\ndog\nfish", expand=False)
-
         with patch("maps.services._openai_client", side_effect=AssertionError("OpenAI should not be called")):
             remove_map_draft_element(concept_map, element_index=1)
 
@@ -620,8 +908,31 @@ class GraphServiceTests(TestCase):
         self.assertEqual(concept_map.draft_graph_json["meta"]["distance_count"], 1)
         self.assertEqual(concept_map.draft_graph_json["meta"]["layout_model"], SEMANTIC_MDS_LAYOUT)
         self.assertEqual(concept_map.draft_graph_json["meta"]["cluster_count"], 1)
+        cluster_after = concept_map.draft_graph_json["meta"]["clusters"][0]
+        self.assertEqual(cluster_after["label_source"], "representative_members_v1")
+        self.assertTrue(concept_map.draft_graph_json["meta"]["cluster_labels_stale"])
         self.assertIn("layout_distance", concept_map.draft_graph_json["distances"][0])
         self.assertNotIn("description", concept_map.draft_graph_json["nodes"][0])
+
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_remove_draft_element_preserves_ai_label_for_cluster_subset(self, _client):
+        owner = User.objects.create_user(username="remove-subset-owner", password="test-pass")
+        concept_map = create_map_draft(owner, title="Old", raw_input="cat\ndog\nfish", expand=False)
+        cluster_before = next(
+            cluster
+            for cluster in concept_map.draft_model_metadata["clusters"]
+            if set(cluster["member_labels"]) == {"cat", "dog"}
+        )
+
+        with patch("maps.services._openai_client", side_effect=AssertionError("OpenAI should not be called")):
+            remove_map_draft_element(concept_map, element_index=2)
+
+        concept_map.refresh_from_db()
+        cluster_after = concept_map.draft_graph_json["meta"]["clusters"][0]
+        self.assertEqual(cluster_after["label"], cluster_before["label"])
+        self.assertEqual(cluster_after["rationale"], cluster_before["rationale"])
+        self.assertEqual(cluster_after["label_source"], CLUSTER_LABEL_VERSION)
+        self.assertNotIn("cluster_labels_stale", concept_map.draft_graph_json["meta"])
 
     @patch("maps.services._openai_client", return_value=SeedOpenAI())
     def test_update_draft_title_does_not_regenerate_graph(self, _client):
@@ -690,6 +1001,12 @@ class PublishVersioningTests(TestCase):
         self.assertEqual(concept_map.latest_published_version, version_two)
         self.assertFalse(concept_map.has_unpublished_changes)
         self.assertEqual(version_two.nodes.count(), 3)
+        self.assertTrue(
+            all(
+                cluster["label_source"] == CLUSTER_LABEL_VERSION and cluster["rationale"]
+                for cluster in version_one.graph_json["meta"]["clusters"]
+            )
+        )
 
     @patch("maps.services._openai_client", return_value=FakeOpenAI())
     def test_fork_copies_viewed_published_version_to_private_draft(self, _client):
@@ -707,6 +1024,10 @@ class PublishVersioningTests(TestCase):
         self.assertEqual(forked.forked_from_version, version)
         self.assertIsNone(forked.latest_published_version)
         self.assertEqual(forked.draft_graph_json["meta"]["node_count"], version.graph_json["meta"]["node_count"])
+        self.assertEqual(
+            forked.draft_graph_json["meta"]["clusters"],
+            version.graph_json["meta"]["clusters"],
+        )
 
     @patch("maps.services._openai_client", return_value=FakeOpenAI())
     def test_publish_fork_and_remove_preserve_multi_set_metadata(self, _client):
@@ -1069,6 +1390,8 @@ class TemplateSmokeTests(TestCase):
         self.assertContains(response, 'data-draft-items-url')
         self.assertContains(response, 'data-node-popover')
         self.assertContains(response, 'data-graph-legend')
+        self.assertContains(response, 'id="detail-graph-legend"')
+        self.assertContains(response, 'role="note"')
         self.assertContains(response, "Save & regenerate")
         self.assertNotContains(response, "Only you can see this draft")
         self.assertNotContains(response, "You have unpublished draft changes")
@@ -1084,6 +1407,8 @@ class TemplateSmokeTests(TestCase):
         self.assertNotContains(response, 'name="relationship_mode"')
         self.assertNotContains(response, "data-edge-filter")
         self.assertContains(response, "const initialGraph = JSON.parse")
+        html = response.content.decode()
+        self.assertLess(html.index('id="detail-graph-legend"'), html.index('id="detail-graph"'))
 
     @patch("maps.services._openai_client", return_value=FakeOpenAI())
     def test_owner_permanent_version_does_not_replace_draft_sidebar_from_snapshot(self, _client):

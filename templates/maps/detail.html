@@ -96,14 +96,15 @@
         </aside>
 
         <div class="relative flex min-h-[420px] min-w-0 flex-1 flex-col overflow-hidden bg-white">
-          <div class="absolute right-4 top-4 z-20">
-            <button data-fit-graph="detail-graph" class="grid h-9 w-9 place-items-center rounded border border-ink/15 bg-white text-ink/70 shadow-sm hover:border-ink/35" type="button" title="Fit graph" aria-label="Fit graph">
+          {{ graph_payload|json_script:"detail-graph-data" }}
+          <div class="flex shrink-0 items-start justify-between gap-3 border-b border-ink/10 bg-white px-4 py-2.5">
+            <div id="detail-graph-legend" class="min-w-0 flex-1 text-xs text-ink/60" role="note" aria-live="polite"></div>
+            <button data-fit-graph="detail-graph" class="inline-flex shrink-0 items-center gap-2 rounded border border-ink/15 bg-white px-3 py-1.5 text-xs font-medium text-ink/70 hover:border-ink/35" type="button" title="Fit graph" aria-label="Fit graph">
               <i data-lucide="maximize"></i>
+              <span class="hidden sm:inline">Fit</span>
             </button>
           </div>
-          {{ graph_payload|json_script:"detail-graph-data" }}
           <div id="detail-graph" class="relative min-h-0 flex-1 bg-grid" data-network-graph data-graph-source="detail-graph-data" data-node-popover data-graph-legend="detail-graph-legend"></div>
-          <div id="detail-graph-legend" class="absolute bottom-4 left-4 z-10 flex max-w-[calc(100%-2rem)] flex-wrap gap-x-4 gap-y-1.5 rounded border border-ink/10 bg-white/90 px-3 py-2 text-xs text-ink/60 shadow-sm backdrop-blur-sm"></div>
         </div>
       </div>
 
@@ -389,13 +390,14 @@
             const setColor = safeColor(node.set_color);
             const cluster = setLabel ? null : window.NetworkGraph.clusterReference(node, meta);
             const referenceLabel = setLabel || escapeHtml(cluster.label);
+            const referenceTitle = setLabel || escapeHtml(cluster.rationale || cluster.label);
             const referenceColor = setLabel ? setColor : safeColor(cluster.color);
             const publicId = editor.dataset.publicId;
             return `
               <div class="flex items-center gap-2 py-2.5">
                 <span class="min-w-0 flex-1 truncate text-sm font-medium text-ink/80" title="${escapedLabel}">${escapedLabel}</span>
                 ${referenceLabel ? `
-                  <span class="inline-flex max-w-[7rem] shrink-0 items-center gap-1 truncate rounded-full border border-ink/10 bg-paper px-2 py-0.5 text-[10px] font-medium text-ink/55" title="${referenceLabel}" data-cluster-reference="${setLabel ? '' : cluster.id}">
+                  <span class="inline-flex max-w-[7rem] shrink-0 items-center gap-1 truncate rounded-full border border-ink/10 bg-paper px-2 py-0.5 text-[10px] font-medium text-ink/55" title="${referenceTitle}" data-cluster-reference="${setLabel ? '' : cluster.id}">
                     <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:${referenceColor}"></span>
                     <span class="truncate">${referenceLabel}</span>
                   </span>
@@ -611,16 +613,16 @@
               <a class="underline decoration-ink/25 underline-offset-4 hover:decoration-ink" href="{% url 'maps:version' concept_map.public_id version.version_number %}">Permanent v{{ version.version_number }} URL</a>
             {% endif %}
           </div>
-          <div class="flex items-center gap-4">
-            <button data-fit-graph="detail-graph" class="inline-flex items-center gap-2 rounded border border-ink/15 bg-white px-3 py-2 hover:border-ink/35" type="button">
-              <i data-lucide="maximize"></i>
-              Fit
-            </button>
-          </div>
         </div>
         {{ graph_payload|json_script:"detail-graph-data" }}
+        <div class="flex items-start justify-between gap-3 border-b border-ink/10 bg-white px-4 py-2.5">
+          <div id="detail-graph-legend" class="min-w-0 flex-1 text-xs text-ink/60" role="note" aria-live="polite"></div>
+          <button data-fit-graph="detail-graph" class="inline-flex shrink-0 items-center gap-2 rounded border border-ink/15 bg-white px-3 py-1.5 text-xs font-medium text-ink/70 hover:border-ink/35" type="button" title="Fit graph" aria-label="Fit graph">
+            <i data-lucide="maximize"></i>
+            Fit
+          </button>
+        </div>
         <div id="detail-graph" class="relative min-h-[570px]" data-network-graph data-graph-source="detail-graph-data" data-node-popover data-graph-legend="detail-graph-legend"></div>
-        <div id="detail-graph-legend" class="flex flex-wrap gap-x-4 gap-y-1.5 border-t border-ink/10 px-4 py-3 text-xs text-ink/60"></div>
       </div>
 
       <div class="mt-8 grid gap-8 lg:grid-cols-[1fr_340px]">
