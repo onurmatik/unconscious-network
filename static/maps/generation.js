@@ -124,12 +124,13 @@
     const progress = form.querySelector('[data-generation-progress]');
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
+      const payload = formPayload(form);
       setFormBusy(form, true);
       updateProgress(progress, { progress: 0, message: 'Sending generation request...' });
       try {
         const job = await requestJson(form.dataset.generationUrl, {
           method: 'POST',
-          body: JSON.stringify(formPayload(form)),
+          body: JSON.stringify(payload),
         });
         const completed = await waitForJob(job, (state) => updateProgress(progress, state));
         window.location.assign(completed.redirect_url);
