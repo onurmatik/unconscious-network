@@ -4,3 +4,4 @@ db.sqlite3
 .venv/
 .idea/
 .DS_Store
+output/semantic-geometry/cache/

@@ -1,0 +1,25 @@
+{
+  "scope": {
+    "datasets": 16,
+    "terms": 322,
+    "viewport": "960x640",
+    "font_metric": "DejaVu Sans bold 12px proxy",
+    "node_positions_changed": false
+  },
+  "before": {
+    "label_pair_count": 151,
+    "label_overlap_area": 70106.38202411785,
+    "foreign_node_count": 225
+  },
+  "after": {
+    "label_pair_count": 0,
+    "label_overlap_area": 0.0,
+    "foreign_node_count": 0
+  },
+  "reduction": {
+    "label_pair_percent": 100.0,
+    "label_overlap_area_percent": 100.0,
+    "foreign_node_percent": 100.0
+  },
+  "boundary_violations_after": 0
+}

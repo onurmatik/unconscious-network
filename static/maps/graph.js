@@ -1,8 +1,6 @@
 (function () {
   const palette = ['#818CF8', '#2DD4BF', '#FB7185', '#FCD34D', '#A78BFA', '#38BDF8', '#F97316', '#84CC16'];
-  const labelPalette = ['Psyche & Perception', 'Social Constructs', 'Somatic Experience', 'Symbolic Memory', 'Language Field', 'Ritual Systems'];
-  const DISTANCE_CONTRAST_EXPONENT = 1.35;
-  const ANCHOR_RELATIVE_LAYOUT = 'anchor_relative_similarity';
+  const SEMANTIC_MDS_LAYOUT = 'set_centered_angular_mds_v1';
 
   function parseGraphData(sourceId) {
     const source = document.getElementById(sourceId);
@@ -10,8 +8,120 @@
     try {
       return JSON.parse(source.textContent);
     } catch (error) {
+      console.error('[NetworkGraph] Invalid graph JSON.', error);
       return null;
     }
+  }
+
+  function renderGraphError(container, message) {
+    console.error(`[NetworkGraph] ${message}`);
+    container.dataset.graphError = 'true';
+    container.innerHTML = `
+      <div class="grid h-full min-h-[360px] place-items-center px-6 text-center" role="alert" data-graph-error>
+        <div>
+          <p class="text-sm font-semibold text-rose-800">Graph rendering failed</p>
+          <p class="mt-1 max-w-xl text-xs leading-5 text-stone-500">${escapeHtml(message)}</p>
+        </div>
+      </div>
+    `;
+    const legendId = container.dataset.graphLegend;
+    const legend = legendId ? document.getElementById(legendId) : null;
+    if (legend) legend.innerHTML = '';
+  }
+
+  function semanticGraphContractError(data, nodes) {
+    const meta = data.meta || {};
+    if (meta.layout_model !== SEMANTIC_MDS_LAYOUT) {
+      return `Unsupported layout model: ${meta.layout_model || 'missing'}. Expected ${SEMANTIC_MDS_LAYOUT}.`;
+    }
+
+    const coordinateRadius = meta.coordinate_max_radius;
+    if (!hasFiniteNumber(coordinateRadius) || coordinateRadius <= 0) {
+      return 'Semantic MDS metadata must include a positive coordinate_max_radius.';
+    }
+    if (!hasSemanticCoordinates(nodes)) {
+      return 'Semantic MDS nodes must contain finite, non-degenerate x/y coordinates.';
+    }
+    if (nodes.some((node) => Math.hypot(node.x, node.y) > coordinateRadius + 0.00001)) {
+      return 'Semantic MDS coordinates exceed coordinate_max_radius.';
+    }
+
+    const nodeIds = nodes.map((node) => String(node.id || ''));
+    if (nodeIds.some((id) => !id) || new Set(nodeIds).size !== nodes.length) {
+      return 'Semantic MDS nodes must have unique, non-empty ids.';
+    }
+
+    if (!Array.isArray(meta.clusters) || meta.clusters.length === 0) {
+      return 'Semantic MDS metadata must include clusters.';
+    }
+    if (!Number.isInteger(meta.cluster_count) || meta.cluster_count !== meta.clusters.length) {
+      return 'cluster_count must match the clusters metadata length.';
+    }
+    const clusterIds = new Set();
+    for (const cluster of meta.clusters) {
+      const clusterId = cluster?.id;
+      if (!Number.isInteger(clusterId) || clusterIds.has(clusterId) || !String(cluster?.label || '').trim()) {
+        return 'Every semantic cluster must have a unique integer id and a non-empty label.';
+      }
+      clusterIds.add(clusterId);
+    }
+    if (nodes.some((node) => !Number.isInteger(node.cluster) || !clusterIds.has(node.cluster))) {
+      return 'Every node cluster id must exist in meta.clusters.';
+    }
+
+    const setNodes = nodes.filter((node) => node.set_id);
+    if (setNodes.length) {
+      if (!Array.isArray(meta.sets) || meta.sets.length === 0) {
+        return 'Multi-set graphs must include meta.sets.';
+      }
+      const setsById = new Map();
+      for (const conceptSet of meta.sets) {
+        const setId = String(conceptSet?.id || '');
+        if (!setId || setsById.has(setId) || !String(conceptSet?.label || '').trim() || !safeColor(conceptSet?.color)) {
+          return 'Every concept set must have a unique id, label, and six-digit hex color.';
+        }
+        setsById.set(setId, conceptSet);
+      }
+      if (setNodes.some((node) => !setsById.has(String(node.set_id)) || !safeColor(node.set_color))) {
+        return 'Every multi-set node must reference a set and its six-digit hex color.';
+      }
+    }
+
+    if (meta.anchor) {
+      if (!String(meta.anchor.label || '').trim()) {
+        return 'Anchor metadata must include a label.';
+      }
+      if (nodes.some((node) => !hasFiniteNumber(node.anchor_score) || !hasFiniteNumber(node.anchor_similarity))) {
+        return 'Every anchored node must include finite anchor scores.';
+      }
+    }
+
+    const expectedDistanceCount = (nodes.length * (nodes.length - 1)) / 2;
+    if (!Array.isArray(data.distances) || data.distances.length !== expectedDistanceCount) {
+      return `Semantic MDS requires ${expectedDistanceCount} all-pair distance records.`;
+    }
+    const requiredDistanceFields = ['similarity', 'distance', 'relative_similarity', 'layout_distance'];
+    const validNodeIds = new Set(nodeIds);
+    const pairKeys = new Set();
+    for (const record of data.distances) {
+      if (requiredDistanceFields.some((field) => !hasFiniteNumber(record?.[field]))) {
+        return 'Every distance record must contain finite raw and relative geometry values.';
+      }
+      const sourceId = record.source;
+      const targetId = record.target;
+      if (typeof sourceId !== 'string' || typeof targetId !== 'string') {
+        return 'Distance record source and target ids must be strings.';
+      }
+      if (!validNodeIds.has(sourceId) || !validNodeIds.has(targetId) || sourceId === targetId) {
+        return 'Every distance record must reference two different graph nodes.';
+      }
+      const pairKey = [sourceId, targetId].sort().join('\u0000');
+      if (pairKeys.has(pairKey)) {
+        return 'All-pair distance records must be unique.';
+      }
+      pairKeys.add(pairKey);
+    }
+    return '';
   }
 
   function renderGraph(container) {
@@ -20,73 +130,121 @@
       container.networkGraphCleanup = null;
     }
     container.innerHTML = '';
+    delete container.dataset.graphError;
+    let active = true;
 
     const data = parseGraphData(container.dataset.graphSource);
-    if (!data || !Array.isArray(data.nodes) || data.nodes.length === 0 || !window.d3) {
-      container.innerHTML = '<div class="grid h-full min-h-[360px] place-items-center text-sm text-stone-500">No graph data available.</div>';
+    if (data && typeof data.error === 'string' && data.error.trim()) {
+      renderGraphError(container, data.error);
+      return;
+    }
+    if (!data || !Array.isArray(data.nodes) || data.nodes.length === 0) {
+      renderGraphError(container, 'Graph payload must contain at least one node.');
+      return;
+    }
+    if (
+      !window.d3
+      || typeof window.d3.select !== 'function'
+      || typeof window.d3.polygonHull !== 'function'
+      || typeof window.d3.zoom !== 'function'
+      || typeof window.d3.line !== 'function'
+      || typeof window.d3.interpolateRgb !== 'function'
+      || !window.d3.curveCatmullRomClosed
+    ) {
+      renderGraphError(container, 'D3 v7 is required but was not loaded completely.');
+      return;
+    }
+    if (!window.NetworkGraphLabelLayout || typeof window.NetworkGraphLabelLayout.layoutLabels !== 'function') {
+      renderGraphError(container, 'Collision-aware label layout is required but was not loaded.');
+      return;
+    }
+    if (!window.ResizeObserver) {
+      renderGraphError(container, 'ResizeObserver is required but is not available.');
+      return;
+    }
+    if (data.nodes.some((node) => typeof node?.id !== 'string' || !node.id)) {
+      renderGraphError(container, 'Semantic MDS node ids must be non-empty strings.');
       return;
     }
 
     const detailPanel = container.dataset.nodeDetail ? document.getElementById(container.dataset.nodeDetail) : null;
     const nodePopover = container.hasAttribute('data-node-popover') ? createNodePopover(container) : null;
-      const baseNodes = data.nodes.map((node) => ({ ...node, id: String(node.id) }));
+    const baseNodes = data.nodes.map((node) => ({ ...node, id: String(node.id) }));
+    const graphMeta = data.meta || {};
+    const contractError = semanticGraphContractError(data, baseNodes);
+    if (contractError) {
+      renderGraphError(container, contractError);
+      return;
+    }
+    const initialRect = container.getBoundingClientRect();
+    if (initialRect.width <= 0 || initialRect.height <= 0) {
+      renderGraphError(container, 'Graph container must have non-zero width and height.');
+      return;
+    }
+
     const comparedCount = Math.max(0, baseNodes.length - 1);
-    const baseEdges = (data.edges || []).map((edge) => ({
-      ...edge,
-      sourceId: String(edge.source),
-      targetId: String(edge.target),
-      similarity: Number(edge.similarity || 0),
-      weight: Number(edge.weight || edge.similarity || 0),
-    }));
     const baseDistances = (data.distances || []).map((distance) => ({
       ...distance,
       sourceId: String(distance.source),
       targetId: String(distance.target),
-      similarity: Number(distance.similarity || 0),
+      similarity: Number(distance.similarity),
       distance: Number(distance.distance),
+      relative_similarity: Number(distance.relative_similarity),
+      layout_distance: Number(distance.layout_distance),
     }));
 
-    const graphMeta = data.meta || {};
     renderLegend(container, baseNodes, graphMeta);
 
     const svg = d3.select(container).append('svg').attr('role', 'img').attr('aria-label', 'Semantic distance map');
     const root = svg.append('g');
+    const regionLayer = root.append('g').attr('class', 'semantic-cluster-regions').attr('pointer-events', 'none');
+    const regionLabelLayer = root.append('g').attr('class', 'semantic-cluster-labels').attr('pointer-events', 'none');
+    const labelLeaderLayer = root.append('g').attr('class', 'graph-label-leaders').attr('pointer-events', 'none');
     const nodeLayer = root.append('g');
     const labelLayer = root.append('g');
     const zoom = d3.zoom().scaleExtent([0.35, 3.5]).on('zoom', (event) => root.attr('transform', event.transform));
     svg.call(zoom);
     svg.on('click', () => hideNodePopover(nodePopover));
 
-    let simulation = null;
-
     function dimensions() {
       const rect = container.getBoundingClientRect();
       return {
-        width: Math.max(320, rect.width),
-        height: Math.max(360, rect.height || 560),
+        width: rect.width,
+        height: rect.height,
       };
     }
 
     function draw() {
       const { width, height } = dimensions();
       svg.attr('viewBox', `0 0 ${width} ${height}`).attr('width', width).attr('height', height);
-      if (simulation) simulation.stop();
 
       const nodes = baseNodes.map((node) => ({ ...node }));
-      const compact = width < 520;
-      const allLayoutLinks = buildLayoutLinks(baseDistances, baseEdges, nodes);
-      const anchorRelative = isAnchorRelativeLayout(graphMeta, nodes);
-      const layoutLinks = anchorRelative ? buildAnchorRelativeLinks(allLayoutLinks, nodes, graphMeta) : allLayoutLinks;
-      const distanceScores = scoreDistances(layoutLinks);
-      seedNodePositions(nodes, width, height, compact, anchorRelative);
+      const compact = width < 640;
+      seedSemanticNodePositions(nodes, width, height, compact, graphMeta);
 
+      regionLayer.selectAll('*').remove();
+      regionLabelLayer.selectAll('*').remove();
+      labelLeaderLayer.selectAll('*').remove();
       nodeLayer.selectAll('*').remove();
       labelLayer.selectAll('*').remove();
+
+      const labelObstacles = renderClusterRegions(
+        regionLayer,
+        regionLabelLayer,
+        nodes,
+        graphMeta,
+        width,
+        height,
+        compact,
+      );
 
       const nodeGroups = nodeLayer
         .selectAll('circle')
         .data(nodes)
         .join('circle')
+        .attr('data-node-id', (node) => node.id)
+        .attr('role', 'button')
+        .attr('aria-label', (node) => node.label)
         .attr('r', nodeRadius)
         .attr('fill', nodeColor)
         .attr('stroke', '#ffffff')
@@ -106,48 +264,90 @@
           showNodeDetail(node);
         });
 
+      nodeGroups.append('title').text((node) => node.label);
+
       const labels = labelLayer
         .selectAll('text')
         .data(nodes)
         .join('text')
         .attr('class', 'graph-label')
+        .attr('data-node-id', (node) => node.id)
         .attr('font-size', 12)
         .attr('font-weight', 650)
         .attr('text-anchor', 'middle')
+        .attr('dominant-baseline', 'central')
         .attr('fill', '#1C1917')
+        .attr('data-full-label', (node) => node.label)
         .text((node) => node.label);
 
-      simulation = d3.forceSimulation(nodes)
-        .force('link', d3.forceLink(layoutLinks).id((node) => node.id)
-          .distance((link) => layoutDistance(distanceScores.get(link), compact))
-          .strength((link) => layoutStrength(distanceScores.get(link), nodes.length, link)))
-        .force('charge', d3.forceManyBody().strength((node) => anchorRelative ? anchorCharge(node, compact) : (compact ? -140 : -250)))
-        .force('center', anchorRelative ? null : d3.forceCenter(width / 2, height / 2))
-        .force('x', anchorRelative ? d3.forceX((node) => node.targetX || width / 2).strength((node) => node.layout_role === 'anchor' ? 0.4 : 0.18) : null)
-        .force('y', anchorRelative ? d3.forceY((node) => node.targetY || height / 2).strength((node) => node.layout_role === 'anchor' ? 0.4 : 0.18) : null)
-        .force('collision', d3.forceCollide().radius((node) => nodeRadius(node) + (compact ? 36 : 42)))
-        .alpha(0.9)
-        .stop();
-
-      const tickCount = Math.min(280, 120 + nodes.length * 3);
-      for (let index = 0; index < tickCount; index += 1) {
-        simulation.tick();
-      }
-      positionGraphElements(nodes, nodeGroups, labels, width, height, compact);
-    }
-
-    function positionGraphElements(nodes, nodeGroups, labels, width, height, compact) {
-      const boundsPadding = compact ? 74 : 36;
-      nodes.forEach((node) => {
-        node.x = Math.max(boundsPadding, Math.min(width - boundsPadding, node.x));
-        node.y = Math.max(boundsPadding, Math.min(height - boundsPadding, node.y));
+      const maxLabelWidth = Math.max(
+        72,
+        Math.min(compact ? 160 : 260, width * (compact ? 0.42 : 0.30)),
+      );
+      labels.each(function (node) {
+        truncateSvgLabel(this, node.label, maxLabelWidth);
       });
+
       nodeGroups
         .attr('cx', (node) => node.x)
         .attr('cy', (node) => node.y);
+
+      const labelInputs = [];
+      labels.each(function (node, index) {
+        const bounds = this.getBBox();
+        labelInputs.push({
+          id: node.id,
+          label: node.label,
+          nodeX: node.x,
+          nodeY: node.y,
+          nodeRadius: nodeRadius(node),
+          width: Math.ceil(bounds.width + 8),
+          height: Math.max(17, Math.ceil(bounds.height + 5)),
+          cluster: node.cluster,
+          index,
+        });
+      });
+      const labelLayout = window.NetworkGraphLabelLayout.layoutLabels({
+        labels: labelInputs,
+        width,
+        height,
+        obstacles: labelObstacles,
+      });
+      const placementById = new Map(
+        labelLayout.placements.map((placement) => [placement.id, placement]),
+      );
       labels
-        .attr('x', (node) => node.x)
-        .attr('y', (node) => node.y - 16);
+        .attr('x', (node) => placementById.get(node.id).centerX)
+        .attr('y', (node) => placementById.get(node.id).centerY)
+        .attr('display', (node) => (placementById.get(node.id).visible ? null : 'none'))
+        .attr('data-label-visible', (node) => String(placementById.get(node.id).visible))
+        .attr('data-label-displaced', (node) => String(placementById.get(node.id).displacement > 4));
+
+      const leaderPlacements = labelLayout.placements.filter(
+        (placement) => placement.visible && placement.displacement > 4,
+      );
+      labelLeaderLayer
+        .selectAll('line')
+        .data(leaderPlacements, (placement) => placement.id)
+        .join('line')
+        .attr('class', 'graph-label-leader')
+        .attr('data-label-leader-for', (placement) => placement.id)
+        .attr('x1', (placement) => placement.leader.x1)
+        .attr('y1', (placement) => placement.leader.y1)
+        .attr('x2', (placement) => placement.leader.x2)
+        .attr('y2', (placement) => placement.leader.y2);
+
+      const metrics = labelLayout.visibleMetrics;
+      container.dataset.labelLayout = 'collision_aware_fixed_nodes_v1';
+      container.dataset.visibleLabelCount = String(metrics.visibleCount);
+      container.dataset.hiddenLabelCount = String(metrics.hiddenCount);
+      container.dataset.labelPairOverlapCount = String(metrics.labelPairCount);
+      container.dataset.labelForeignNodeCount = String(metrics.foreignNodeCount);
+      container.dataset.labelObstacleCount = String(metrics.obstacleCount);
+      svg.attr(
+        'aria-label',
+        `Semantic distance map. ${metrics.visibleCount} of ${nodes.length} labels shown without collisions.`,
+      );
     }
 
     function showNodeDetail(node) {
@@ -167,7 +367,7 @@
           <div class="mt-2 space-y-1 border-t border-stone-100 pt-2 text-[11px]">
             <div class="flex justify-between gap-4">
               <span class="text-stone-400">${node.set_label ? 'Set' : 'Region'}</span>
-              <span class="text-right text-stone-700">${escapeHtml(node.set_label || clusterLabel(node.cluster))}</span>
+              <span class="text-right text-stone-700">${escapeHtml(node.set_label || clusterLabel(node.cluster, graphMeta))}</span>
             </div>
             <div class="flex justify-between gap-4">
               <span class="text-stone-400">Compared with</span>
@@ -204,7 +404,7 @@
       if (!detailPanel) return;
       detailPanel.innerHTML = `
         <div class="font-semibold text-stone-900">${escapeHtml(node.label)}</div>
-        <div class="mt-2 text-stone-500">${node.set_label ? `Set: ${escapeHtml(node.set_label)}` : `Cluster: ${Number(node.cluster || 0) + 1}`}</div>
+        <div class="mt-2 text-stone-500">${node.set_label ? `Set: ${escapeHtml(node.set_label)}` : `Region: ${escapeHtml(clusterLabel(node.cluster, graphMeta))}`}</div>
         <div class="mt-1 text-stone-500">Compared with: ${comparedCount} concepts</div>
       `;
     }
@@ -222,7 +422,7 @@
           return {
             label: other.label,
             setLabel: other.set_label,
-            similarity: Number(record.similarity || 0),
+            similarity: Number(record.similarity),
             distance: numericDistance(record),
           };
         })
@@ -240,39 +440,85 @@
         .replaceAll("'", '&#039;');
     }
 
-    draw();
+    try {
+      draw();
+    } catch (error) {
+      renderGraphError(container, error instanceof Error ? error.message : String(error));
+      return;
+    }
 
-    const fitButton = document.querySelector(`[data-fit-graph="${container.id}"]`);
-    if (fitButton) {
-      fitButton.addEventListener('click', () => {
-        svg.transition().duration(240).call(zoom.transform, d3.zoomIdentity);
+    if (document.fonts?.ready) {
+      document.fonts.ready.then(() => {
+        if (!active || !container.isConnected || container.dataset.graphError) return;
+        try {
+          draw();
+        } catch (error) {
+          renderGraphError(container, error instanceof Error ? error.message : String(error));
+        }
       });
     }
 
-    if (window.ResizeObserver) {
-      const observer = new ResizeObserver(() => draw());
-      observer.observe(container);
-      container.networkGraphCleanup = () => observer.disconnect();
-    } else {
-      const resizeHandler = () => draw();
-      window.addEventListener('resize', resizeHandler);
-      container.networkGraphCleanup = () => window.removeEventListener('resize', resizeHandler);
+    const fitButton = document.querySelector(`[data-fit-graph="${container.id}"]`);
+    let fitHandler = null;
+    if (fitButton) {
+      fitHandler = () => {
+        svg.transition().duration(240).call(zoom.transform, d3.zoomIdentity);
+      };
+      fitButton.addEventListener('click', fitHandler);
     }
+
+    const observer = new ResizeObserver(() => {
+      try {
+        draw();
+      } catch (error) {
+        observer.disconnect();
+        renderGraphError(container, error instanceof Error ? error.message : String(error));
+      }
+    });
+    observer.observe(container);
+    container.networkGraphCleanup = () => {
+      active = false;
+      observer.disconnect();
+      if (fitButton && fitHandler) fitButton.removeEventListener('click', fitHandler);
+    };
   }
 
   function clusterColor(cluster) {
-    return palette[Math.abs(Number(cluster || 0)) % palette.length];
+    return palette[Math.abs(Number(cluster)) % palette.length];
   }
 
   function nodeColor(node) {
     if (hasAnchorOverlay(node)) return anchorOverlayColor(node.anchor_score);
-    if (node && node.set_id) return safeColor(node.set_color) || clusterColor(node.cluster);
-    return clusterColor(node ? node.cluster : 0);
+    if (node.set_id) return safeColor(node.set_color);
+    return clusterColor(node.cluster);
   }
 
-  function clusterLabel(cluster) {
-    const index = Math.abs(Number(cluster || 0)) % labelPalette.length;
-    return labelPalette[index] || `Cluster ${Number(cluster || 0) + 1}`;
+  function clusterLabel(cluster, meta) {
+    const clusterId = Number(cluster);
+    const summary = clusterMetadata(meta).find((item) => item.id === clusterId);
+    return summary.label;
+  }
+
+  function clusterMetadata(meta) {
+    return meta.clusters
+      .map((cluster) => {
+        const id = Number(cluster?.id);
+        return {
+          ...cluster,
+          id,
+          label: String(cluster.label),
+          size: Number(cluster.size),
+        };
+      });
+  }
+
+  function clusterReference(node, meta) {
+    const clusterId = Number(node.cluster);
+    return {
+      id: clusterId,
+      label: clusterLabel(clusterId, meta),
+      color: clusterColor(clusterId),
+    };
   }
 
   function safeColor(value) {
@@ -281,13 +527,13 @@
   }
 
   function formatSimilarity(value) {
-    const similarity = Number(value || 0);
+    const similarity = Number(value);
     if (!Number.isFinite(similarity)) return '';
     return `${Math.round(Math.max(0, Math.min(1, similarity)) * 100)}%`;
   }
 
   function formatDistance(value) {
-    const distance = Number(value || 0);
+    const distance = Number(value);
     if (!Number.isFinite(distance)) return '';
     return distance.toFixed(3);
   }
@@ -313,155 +559,170 @@
   }
 
   function nodeRadius(node) {
-    if (hasAnchorOverlay(node)) return 8 + Number(node.anchor_score || 0) * 4;
-    return node && node.layout_role === 'anchor' ? 10 : 9;
+    if (hasAnchorOverlay(node)) return 8 + Number(node.anchor_score) * 4;
+    return 9;
   }
 
   function hoverNodeRadius(node) {
     return nodeRadius(node) + 3;
   }
 
-  function buildLayoutLinks(distances, fallbackEdges, nodes) {
-    const nodeIds = new Set(nodes.map((node) => node.id));
-    const records = distances.length ? distances : fallbackEdges.map((edge) => ({
-      sourceId: edge.sourceId,
-      targetId: edge.targetId,
-      similarity: edge.similarity,
-      distance: 1 - edge.similarity,
-    }));
-
-    return records
-      .filter((record) => nodeIds.has(record.sourceId) && nodeIds.has(record.targetId))
-      .map((record) => ({
-        ...record,
-        source: record.sourceId,
-        target: record.targetId,
-        distance: numericDistance(record),
-      }));
+  function hasSemanticCoordinates(nodes) {
+    if (nodes.length < 2) return false;
+    if (!nodes.every((node) => hasFiniteCoordinate(node.x) && hasFiniteCoordinate(node.y))) return false;
+    return new Set(nodes.map((node) => `${Number(node.x)},${Number(node.y)}`)).size > 1;
   }
 
-  function isAnchorRelativeLayout(meta, nodes) {
-    if (!meta || meta.layout_model !== ANCHOR_RELATIVE_LAYOUT) return false;
-    const hasPrimary = nodes.some((node) => node.layout_role === 'primary');
-    const hasAnchor = nodes.some((node) => node.layout_role === 'anchor');
-    return hasPrimary && hasAnchor;
+  function hasFiniteCoordinate(value) {
+    return hasFiniteNumber(value);
   }
 
-  function buildAnchorRelativeLinks(links, nodes, meta) {
-    const primarySetId = String(meta.anchor_layout?.primary_set_id || '');
-    const anchorSetIds = new Set((meta.anchor_layout?.anchor_set_ids || []).map((id) => String(id)));
-    const primaryIds = new Set();
-    const anchorIds = new Set();
+  function hasFiniteNumber(value) {
+    return typeof value === 'number' && Number.isFinite(value);
+  }
 
+  function groupedClusterNodes(nodes) {
+    const groups = new Map();
     nodes.forEach((node) => {
-      const setId = String(node.set_id || '');
-      if (node.layout_role === 'primary' || (primarySetId && setId === primarySetId)) {
-        primaryIds.add(node.id);
-      } else if (node.layout_role === 'anchor' || anchorSetIds.has(setId)) {
-        anchorIds.add(node.id);
+      const clusterId = Number(node.cluster || 0);
+      if (!groups.has(clusterId)) groups.set(clusterId, []);
+      groups.get(clusterId).push(node);
+    });
+    return [...groups.entries()]
+      .map(([id, members]) => ({ id, members }))
+      .sort((left, right) => left.id - right.id);
+  }
+
+  function displayClusterLabel(value, maxLength = 38) {
+    const label = String(value || '');
+    if (label.length <= maxLength) return label;
+    return `${label.slice(0, maxLength - 1).trimEnd()}…`;
+  }
+
+  function truncateSvgLabel(element, value, maxWidth) {
+    const fullLabel = String(value || '');
+    element.textContent = fullLabel;
+    if (element.getComputedTextLength() <= maxWidth) return fullLabel;
+    let lower = 1;
+    let upper = fullLabel.length;
+    let best = '…';
+    while (lower <= upper) {
+      const middle = Math.floor((lower + upper) / 2);
+      const candidate = `${fullLabel.slice(0, middle).trimEnd()}…`;
+      element.textContent = candidate;
+      if (element.getComputedTextLength() <= maxWidth) {
+        best = candidate;
+        lower = middle + 1;
+      } else {
+        upper = middle - 1;
       }
+    }
+    element.textContent = best;
+    return best;
+  }
+
+  function renderClusterRegions(regionLayer, labelLayer, nodes, meta, width, height, compact) {
+    const regionPadding = compact ? 40 : 52;
+    const regions = groupedClusterNodes(nodes).map((group) => {
+      const expandedPoints = [];
+      group.members.forEach((node) => {
+        for (let index = 0; index < 12; index += 1) {
+          const angle = (2 * Math.PI * index) / 12;
+          expandedPoints.push([
+            node.x + Math.cos(angle) * regionPadding,
+            node.y + Math.sin(angle) * regionPadding,
+          ]);
+        }
+      });
+      const hull = d3.polygonHull(expandedPoints);
+      if (!hull) {
+        throw new Error(`Cluster ${group.id} hull could not be computed.`);
+      }
+      const path = d3.line().curve(d3.curveCatmullRomClosed.alpha(0.65))(hull);
+      const averageX = group.members.reduce((sum, node) => sum + node.x, 0) / group.members.length;
+      const bottom = Math.max(...group.members.map((node) => node.y)) + regionPadding;
+      const label = displayClusterLabel(clusterLabel(group.id, meta), compact ? 27 : 38);
+      return {
+        ...group,
+        path,
+        color: clusterColor(group.id),
+        label,
+        labelX: Math.max(64, Math.min(width - 64, averageX)),
+        labelY: Math.max(26, Math.min(height - 24, bottom - 14)),
+        labelWidth: Math.max(76, Math.min(compact ? 190 : 250, label.length * 6.2 + 22)),
+      };
     });
 
-    const filtered = links
-      .map((link) => {
-        const sourcePrimary = primaryIds.has(link.sourceId);
-        const targetPrimary = primaryIds.has(link.targetId);
-        const sourceAnchor = anchorIds.has(link.sourceId);
-        const targetAnchor = anchorIds.has(link.targetId);
-        if ((sourcePrimary && targetAnchor) || (targetPrimary && sourceAnchor)) {
-          return { ...link, layoutKind: 'primary_anchor' };
-        }
-        if (sourcePrimary && targetPrimary) {
-          return { ...link, layoutKind: 'primary_primary' };
-        }
-        return null;
-      })
-      .filter(Boolean);
-    return filtered.length ? filtered : links;
+    regionLayer
+      .selectAll('path')
+      .data(regions, (region) => region.id)
+      .join('path')
+      .attr('data-cluster-region', (region) => region.id)
+      .attr('d', (region) => region.path)
+      .attr('fill', (region) => region.color)
+      .attr('fill-opacity', 0.055)
+      .attr('stroke', (region) => region.color)
+      .attr('stroke-opacity', 0.2)
+      .attr('stroke-width', 1.25)
+      .attr('stroke-dasharray', '4 5');
+
+    const labels = labelLayer
+      .selectAll('g')
+      .data(regions, (region) => region.id)
+      .join('g')
+      .attr('data-cluster-label', (region) => region.id)
+      .attr('transform', (region) => `translate(${region.labelX}, ${region.labelY})`);
+
+    labels
+      .append('rect')
+      .attr('x', (region) => -region.labelWidth / 2)
+      .attr('y', -11)
+      .attr('width', (region) => region.labelWidth)
+      .attr('height', 22)
+      .attr('rx', 11)
+      .attr('fill', '#FFFFFF')
+      .attr('fill-opacity', 0.9)
+      .attr('stroke', (region) => region.color)
+      .attr('stroke-opacity', 0.26);
+
+    labels
+      .append('text')
+      .attr('text-anchor', 'middle')
+      .attr('dominant-baseline', 'central')
+      .attr('fill', '#57534E')
+      .attr('font-size', 9.5)
+      .attr('font-weight', 700)
+      .attr('letter-spacing', '0.08em')
+      .text((region) => region.label);
+
+    return regions.map((region) => ({
+      left: region.labelX - region.labelWidth / 2 - 4,
+      top: region.labelY - 15,
+      right: region.labelX + region.labelWidth / 2 + 4,
+      bottom: region.labelY + 15,
+    }));
   }
 
   function numericDistance(record) {
     const distance = Number(record.distance);
-    if (Number.isFinite(distance)) return Math.max(0, Math.min(2, distance));
-    const similarity = Number(record.similarity);
-    if (Number.isFinite(similarity)) return Math.max(0, Math.min(2, 1 - similarity));
-    return 1;
+    return Math.max(0, Math.min(2, distance));
   }
 
-  function scoreDistances(links) {
-    if (!links.length) return new Map();
-    const distances = links.map((link) => numericDistance(link));
-    const min = Math.min(...distances);
-    const max = Math.max(...distances);
-    const range = max - min;
-    const scores = new Map();
-    links.forEach((link) => {
-      const normalized = range > 0.0001 ? (numericDistance(link) - min) / range : 0.5;
-      scores.set(link, Math.max(0, Math.min(1, normalized)));
-    });
-    return scores;
-  }
-
-  function distanceScore(value) {
-    const score = Math.max(0, Math.min(1, Number(value || 0)));
-    if (score < 0.5) {
-      return 0.5 * Math.pow(score * 2, DISTANCE_CONTRAST_EXPONENT);
+  function seedSemanticNodePositions(nodes, width, height, compact, meta) {
+    const coordinateRadius = Number(meta.coordinate_max_radius);
+    const mobile = width < 440;
+    const horizontalPadding = mobile ? 62 : (compact ? 72 : 92);
+    const verticalPadding = mobile ? 66 : (compact ? 72 : 82);
+    const availableWidth = width - horizontalPadding * 2;
+    const availableHeight = height - verticalPadding * 2;
+    if (availableWidth <= 0 || availableHeight <= 0) {
+      throw new Error('Graph container is too small for semantic MDS rendering.');
     }
-    return 1 - 0.5 * Math.pow((1 - score) * 2, DISTANCE_CONTRAST_EXPONENT);
-  }
-
-  function layoutDistance(score, compact) {
-    const minDistance = compact ? 54 : 68;
-    const maxDistance = compact ? 182 : 265;
-    return minDistance + distanceScore(score) * (maxDistance - minDistance);
-  }
-
-  function layoutStrength(score, nodeCount, link = null) {
-    const densityScale = Math.min(1, 32 / Math.max(1, nodeCount));
-    const baseStrength = (0.012 + Math.pow(1 - distanceScore(score), 1.2) * 0.052) * densityScale;
-    if (link && link.layoutKind === 'primary_primary') return baseStrength * 0.18;
-    if (link && link.layoutKind === 'primary_anchor') return baseStrength * 1.15;
-    return baseStrength;
-  }
-
-  function anchorCharge(node, compact) {
-    if (node.layout_role === 'anchor') return compact ? -70 : -110;
-    return compact ? -120 : -190;
-  }
-
-  function seedNodePositions(nodes, width, height, compact, anchorRelative = false) {
-    if (anchorRelative && seedProjectedNodePositions(nodes, width, height, compact)) {
-      return;
-    }
-
-    const radiusX = width * (compact ? 0.24 : 0.32);
-    const radiusY = height * (compact ? 0.20 : 0.28);
-    const count = Math.max(1, nodes.length);
-    nodes.forEach((node, index) => {
-      const angle = (2 * Math.PI * index) / count;
-      node.x = width / 2 + Math.cos(angle) * radiusX;
-      node.y = height / 2 + Math.sin(angle) * radiusY;
-    });
-  }
-
-  function seedProjectedNodePositions(nodes, width, height, compact) {
-    const projectedNodes = nodes.filter((node) => Number.isFinite(Number(node.x)) && Number.isFinite(Number(node.y)));
-    if (projectedNodes.length !== nodes.length) return false;
-
-    const scale = Math.max(90, Math.min(width, height) * (compact ? 0.34 : 0.42));
+    const scale = Math.min(availableWidth, availableHeight) / (coordinateRadius * 2);
     nodes.forEach((node) => {
-      const projectedX = Number(node.x);
-      const projectedY = Number(node.y);
-      node.x = width / 2 + projectedX * scale;
-      node.y = height / 2 + projectedY * scale;
-      node.targetX = node.x;
-      node.targetY = node.y;
-      if (node.layout_role === 'anchor') {
-        node.fx = node.x;
-        node.fy = node.y;
-      }
+      node.x = width / 2 + Number(node.x) * scale;
+      node.y = height / 2 + Number(node.y) * scale;
     });
-    return true;
   }
 
   function renderLegend(container, nodes, meta = {}) {
@@ -486,56 +747,36 @@
       return;
     }
 
-    const conceptSets = setLegendItems(nodes, meta);
+    const conceptSets = setLegendItems(meta);
     if (conceptSets.length) {
       legend.innerHTML = conceptSets.map((conceptSet) => `
         <div class="flex items-center gap-2">
-          <span class="h-2 w-2 rounded-full" style="background:${safeColor(conceptSet.color) || clusterColor(0)}"></span>
+          <span class="h-2 w-2 rounded-full" style="background:${safeColor(conceptSet.color)}"></span>
           <span>${escapeHtml(conceptSet.label)}</span>
         </div>
       `).join('');
       return;
     }
 
-    const clusters = [...new Set(nodes.map((node) => Number(node.cluster || 0)))].sort((a, b) => a - b).slice(0, 6);
-    if (!clusters.length) {
-      legend.innerHTML = '<span>No semantic regions yet</span>';
-      return;
-    }
-
-    legend.innerHTML = clusters.map((cluster, index) => `
+    const clusters = groupedClusterNodes(nodes).map((group) => ({
+      id: group.id,
+      label: clusterLabel(group.id, meta),
+    }));
+    legend.innerHTML = clusters.map((cluster) => `
       <div class="flex items-center gap-2">
-        <span class="h-2 w-2 rounded-full" style="background:${clusterColor(cluster)}"></span>
-        <span>${labelPalette[index] || `Cluster ${cluster + 1}`}</span>
+        <span class="h-2 w-2 rounded-full" style="background:${clusterColor(cluster.id)}"></span>
+        <span>${escapeHtml(cluster.label)}</span>
       </div>
     `).join('');
   }
 
-  function setLegendItems(nodes, meta) {
+  function setLegendItems(meta) {
     const fromMeta = Array.isArray(meta.sets) ? meta.sets : [];
-    const sets = [];
-    const seen = new Set();
-    fromMeta.forEach((conceptSet) => {
-      const id = String(conceptSet.id || '');
-      if (!id || seen.has(id)) return;
-      seen.add(id);
-      sets.push({
-        id,
-        label: conceptSet.label || id,
-        color: conceptSet.color || '',
-      });
-    });
-    nodes.forEach((node) => {
-      const id = String(node.set_id || '');
-      if (!id || seen.has(id)) return;
-      seen.add(id);
-      sets.push({
-        id,
-        label: node.set_label || id,
-        color: node.set_color || '',
-      });
-    });
-    return sets;
+    return fromMeta.map((conceptSet) => ({
+      id: String(conceptSet.id),
+      label: conceptSet.label,
+      color: conceptSet.color,
+    }));
   }
 
   function hasAnchorOverlay(node) {
@@ -543,11 +784,8 @@
   }
 
   function anchorOverlayColor(value) {
-    const score = Math.max(0, Math.min(1, Number(value || 0)));
-    if (window.d3?.interpolateRgb) {
-      return window.d3.interpolateRgb('#A8A29E', '#FB7185')(score);
-    }
-    return score >= 0.5 ? '#FB7185' : '#A8A29E';
+    const score = Math.max(0, Math.min(1, Number(value)));
+    return window.d3.interpolateRgb('#A8A29E', '#FB7185')(score);
   }
 
   function anchorDetailRows(node, meta) {
@@ -568,6 +806,7 @@
 
   window.NetworkGraph = {
     render: renderGraph,
+    clusterReference,
     renderAll() {
       document.querySelectorAll('[data-network-graph]').forEach(renderGraph);
     },

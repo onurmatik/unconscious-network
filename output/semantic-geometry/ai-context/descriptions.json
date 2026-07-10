@@ -1,0 +1,741 @@
+{
+  "generated_at": "2026-07-10T07:25:35.776910+00:00",
+  "datasets": {
+    "animals_en": {
+      "title": "Terrestrial and Aquatic Fauna Mix",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "lion",
+          "description": "Large African/Asian big cat; social (prides); apex predator; mane (sexual dimorphism); savanna ecosystem role; majesty/royalty symbolism."
+        },
+        {
+          "label": "tiger",
+          "description": "Striped Asian big cat; solitary ambush predator; rainforest/grassland habitats; strength/stealth symbolism; endangered status in some ranges."
+        },
+        {
+          "label": "wolf",
+          "description": "Canid; pack social structure; temperate/boreal ecosystems; cooperative hunting and territory marking; folklore motifs (lone wolf, werewolf)."
+        },
+        {
+          "label": "elephant",
+          "description": "Large pachyderm; complex social intelligence, matriarchal herds; keystone species in savanna/forest; memory and ritual associations; ivory trade historical impact."
+        },
+        {
+          "label": "horse",
+          "description": "Equid domesticated for transport, work, and sport; cultural roles in warfare and agriculture; breeds and gaits; freedom/mobility symbolism."
+        },
+        {
+          "label": "bear",
+          "description": "Large omnivorous mammal; hibernation behavior in some species; solitary with seasonal diets; cultural figures (bearers of strength, cautionary tales)."
+        },
+        {
+          "label": "eagle",
+          "description": "Large raptor; keen vision, soaring flight; apex aerial predator; national/emblematic symbolism (power, freedom)."
+        },
+        {
+          "label": "owl",
+          "description": "Nocturnal raptor; silent flight, large eyes; wisdom/hooded mystique in folklore; predator of small mammals and insects."
+        },
+        {
+          "label": "sparrow",
+          "description": "Small passerine bird; ubiquitous in urban/rural settings; sociable flocks; symbol of commonness and resilience in literature."
+        },
+        {
+          "label": "penguin",
+          "description": "Flightless seabird adapted to cold; aquatic propulsion via flippers; social breeding colonies; cultural associations with formality and perseverance."
+        },
+        {
+          "label": "flamingo",
+          "description": "Wading bird with pink plumage from carotenoid diet; social colonies in shallow lakes; symbolism of flamboyance and balance."
+        },
+        {
+          "label": "parrot",
+          "description": "Colorful tropical bird; vocal mimicry and intelligence; pet trade and conservation issues; symbolic of communication and mimicry."
+        },
+        {
+          "label": "shark",
+          "description": "Cartilaginous marine predator; diverse species from reef to pelagic; apex role in ocean ecosystems; cultural fear/myth around danger."
+        },
+        {
+          "label": "salmon",
+          "description": "Anadromous fish migrating between ocean and freshwater to spawn; ecological indicator; cultural importance to indigenous peoples and fisheries."
+        },
+        {
+          "label": "octopus",
+          "description": "Cephalopod mollusk with high intelligence, camouflage, problem-solving; solitary benthic life; symbolism of adaptability and mystery."
+        },
+        {
+          "label": "jellyfish",
+          "description": "Gelatinous cnidarian; drifting life with stinging cells; simple body plan but widespread; symbolic of ephemeral beauty and hazard."
+        },
+        {
+          "label": "seahorse",
+          "description": ""
+        },
+        {
+          "label": "stingray",
+          "description": ""
+        },
+        {
+          "label": "bee",
+          "description": ""
+        },
+        {
+          "label": "butterfly",
+          "description": ""
+        },
+        {
+          "label": "ant",
+          "description": ""
+        },
+        {
+          "label": "spider",
+          "description": ""
+        },
+        {
+          "label": "beetle",
+          "description": ""
+        },
+        {
+          "label": "snail",
+          "description": ""
+        }
+      ]
+    },
+    "animals_tr": {
+      "title": "Türkçe Hayvanlar - Kümeleme Yardımcı Açıklamalar",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "aslan",
+          "description": "Büyük kedigillilerden; güç, krallık ve hayvan türü (Panthera leo)."
+        },
+        {
+          "label": "kaplan",
+          "description": "Büyük çizgili kedigilliler (Panthera tigris); avcı, orman ve çalılık habitatı."
+        },
+        {
+          "label": "kurt",
+          "description": "Canidae ailesinden sosyal etçil memeli (Canis lupus); sürü davranışı ve mitolojik imgeler."
+        },
+        {
+          "label": "fil",
+          "description": "Büyük, uzun hortumlu memeli (Elephantidae); hafıza ve güç sembolü."
+        },
+        {
+          "label": "at",
+          "description": "Evcilleştirilmiş at türü (Equus ferus caballus); ulaşım, güç ve kültürel bağlamlar."
+        },
+        {
+          "label": "ayı",
+          "description": "Omnivor memeli (Ursidae); kış uykusu, güç ve bölgesel folklor."
+        },
+        {
+          "label": "kartal",
+          "description": "Büyük yırtıcı kuş; keskin görüş ve güç-suçlamasıyla sembolik kullanımlar."
+        },
+        {
+          "label": "baykuş",
+          "description": "Gececi yırtıcı kuş; bilgelik ve uğursuzluk kültürel çağrışımları."
+        },
+        {
+          "label": "serçe",
+          "description": "Küçük ötücü kuş; kentli ve günlük kuş türleri, insan yerleşimleriyle yakınlık."
+        },
+        {
+          "label": "penguen",
+          "description": "Uçamayan deniz kuşu (Spheniscidae); soğuk iklim, topluluk davranışı."
+        },
+        {
+          "label": "flamingo",
+          "description": "Uzun bacaklı, pembe renkli su kuşu (Phoenicopteridae); beslenme ve habitat ilişkisiyle estetik simge."
+        },
+        {
+          "label": "papağan",
+          "description": "Renkli tüyleri ve taklit yeteneğiyle bilinen kuş (Psittaciformes); evcil ve kültürel rol."
+        },
+        {
+          "label": "köpekbalığı",
+          "description": "Büyük deniz etçiliği (Chondrichthyes); predasyon ve okyanus ekolojisi."
+        },
+        {
+          "label": "somon",
+          "description": "Göç eden tatlı su-türleri arası balık; yaşam döngüsü ve tüketim-ekonomisi."
+        },
+        {
+          "label": "ahtapot",
+          "description": "Yumuşakçalar sınıfından zeki başsüslü deniz canlısı (Octopus); kamuflaj ve zekâ vurgusu."
+        },
+        {
+          "label": "denizanası",
+          "description": "Jellyfish; jelatinimsi, dokunaçlı deniz organizması; basit sinir ağı ve tehlike."
+        },
+        {
+          "label": "denizatı",
+          "description": ""
+        },
+        {
+          "label": "vatoz",
+          "description": ""
+        },
+        {
+          "label": "arı",
+          "description": ""
+        },
+        {
+          "label": "kelebek",
+          "description": ""
+        },
+        {
+          "label": "karınca",
+          "description": ""
+        },
+        {
+          "label": "örümcek",
+          "description": ""
+        },
+        {
+          "label": "böcek",
+          "description": ""
+        },
+        {
+          "label": "salyangoz",
+          "description": ""
+        }
+      ]
+    },
+    "plants_tr": {
+      "title": "Türkçe bitki ve tahıl/şifalı ot ağı (kullanıcı etiketleri korunmuştur)",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "meşe",
+          "description": "Quercus türleri; sert ağaç, mobilya, odun, ekosistem korunması; Türkiye ormanlarında belirgin."
+        },
+        {
+          "label": "çam",
+          "description": "Pinus türleri; iğne yapraklı, reçine, kereste, peyzaj ve orman ekolojisi."
+        },
+        {
+          "label": "akçaağaç",
+          "description": "Acer türleri; şurup üretimi, yaprakların sonbaharda renk değişimi, park ve süs ağaçı."
+        },
+        {
+          "label": "huş",
+          "description": "Betula türleri; beyaz kabuklu ağaç, hafif odun, sazlık kenarlarında bulunma, dekoratif."
+        },
+        {
+          "label": "söğüt",
+          "description": "Salix türleri; su kenarlarında, esnek dallar, sepetçilik, geleneksel tıp kullanımları."
+        },
+        {
+          "label": "gül",
+          "description": "Rosa türleri; çiçekçilik, parfümeri, sembolik aşk, farklı tür ve melezler."
+        },
+        {
+          "label": "lale",
+          "description": "Tulipa türleri; Osmanlı-Türk kültüründe tarihsel önemi, soğanlı çiçek, bahar bitkisi."
+        },
+        {
+          "label": "papatya",
+          "description": "Matricaria/Chamaemelum türleri; küçük beyaz çiçek, sakinleştirici bitki çayı, halk hekimliği."
+        },
+        {
+          "label": "orkide",
+          "description": "Orchidaceae; tropikal ve süs türleri, karmaşık çiçek morfolojisi, hobicilik."
+        },
+        {
+          "label": "zambak",
+          "description": "Lilium türleri; büyük çiçekler, cenaze ve sembolik kullanımlar, kesme çiçekçilik."
+        },
+        {
+          "label": "buğday",
+          "description": "Triticum spp.; temel tahıl, un ve ekmek üretimi, tarımsal kültür ve tarih."
+        },
+        {
+          "label": "mısır",
+          "description": "Zea mays; nişasta ve hayvan yemi kaynağı, tarımsal yoğun üretim, besin endüstrisi."
+        },
+        {
+          "label": "pirinç",
+          "description": "Oryza sativa; suyla ilişkili pirinç tarlaları, ana gıda kaynağı bazı bölgelerde, öğütme işlemleri."
+        },
+        {
+          "label": "arpa",
+          "description": "Hordeum vulgare; hayvan yemi ve bira yapımında kullanımı, tahıl rotasyonu."
+        },
+        {
+          "label": "yulaf",
+          "description": "Avena sativa; kahvaltılık ve yem olarak, besin değeri, soya alternatifleriyle ilişki."
+        },
+        {
+          "label": "fesleğen",
+          "description": "Ocimum basilicum; mutfak aromatik bitki, Akdeniz mutfağı, taze yaprak kullanımı."
+        },
+        {
+          "label": "nane",
+          "description": ""
+        },
+        {
+          "label": "biberiye",
+          "description": ""
+        },
+        {
+          "label": "kekik",
+          "description": ""
+        },
+        {
+          "label": "adaçayı",
+          "description": ""
+        }
+      ]
+    },
+    "living_things_multilingual": {
+      "title": "Multilingual Fauna & Flora Seed List",
+      "relationship_mode": "balanced",
+      "terms": [
+        {
+          "label": "lion",
+          "description": "Panthera leo; large African/Asian carnivore; symbol of courage and royalty; rostros in heraldry."
+        },
+        {
+          "label": "kaplan",
+          "description": "Turkish for 'tiger' (Panthera tigris); conveys strength and solitary ambush predator; appears in Anatolian folklore."
+        },
+        {
+          "label": "águila",
+          "description": "Spanish for 'eagle' (Aquila spp.); raptor emblematic of freedom and imperial power in Iberian and Latin American contexts."
+        },
+        {
+          "label": "Eule",
+          "description": "German for 'owl' (Strigidae); nocturnal predator associated with wisdom and omens in European tradition."
+        },
+        {
+          "label": "requin",
+          "description": "French for 'shark' (various species); marine apex predator, symbolizes danger and power in maritime cultures."
+        },
+        {
+          "label": "somon",
+          "description": "Likely Turkish/Romanian for 'salmon' (Salmo salar or Oncorhynchus spp.); migratory fish tied to life-cycle and sustenance rituals."
+        },
+        {
+          "label": "abeja",
+          "description": "Spanish for 'bee' (Apis spp.); pollinator and social insect central to agriculture and myth (industry, community)."
+        },
+        {
+          "label": "kelebek",
+          "description": "Turkish for 'butterfly' (Lepidoptera); metamorphosis symbol and pollinator; appears in folk art and metamorphosis metaphors."
+        },
+        {
+          "label": "horse",
+          "description": "Equus ferus caballus; domesticated ungulate for transport, warfare, agriculture; strong cultural-historical roles worldwide."
+        },
+        {
+          "label": "ahtapot",
+          "description": "Turkish for 'octopus' (Octopoda); intelligent cephalopod linked to adaptability, camouflage, and maritime mythology."
+        },
+        {
+          "label": "perroquet",
+          "description": "French for 'parrot' (Psittaciformes); colorful tropical bird noted for vocal mimicry and pet trade history."
+        },
+        {
+          "label": "Schnecke",
+          "description": "German for 'snail' (Gastropoda); slow-moving mollusk, symbolically linked to patience and fragility in literature."
+        },
+        {
+          "label": "oak",
+          "description": "Quercus spp.; temperate hardwood tree representing strength, longevity, and sacred groves in many cultures."
+        },
+        {
+          "label": "çam",
+          "description": "Turkish for 'pine' (Pinus spp.); evergreen conifer associated with resilience, timber, and Mediterranean/Anatolian landscapes."
+        },
+        {
+          "label": "rosa",
+          "description": "Spanish/Latin-rooted 'rose' (Rosa spp.); ornamental flower widely symbolizing love, beauty, and political emblems (roses in heraldry)."
+        },
+        {
+          "label": "Tulpe",
+          "description": "German for 'tulip' (Tulipa spp.); bulbous flower tied to Ottoman–Dutch trade history and economic episodes (tulip mania)."
+        },
+        {
+          "label": "blé",
+          "description": ""
+        },
+        {
+          "label": "pirinç",
+          "description": ""
+        },
+        {
+          "label": "albahaca",
+          "description": ""
+        },
+        {
+          "label": "nane",
+          "description": ""
+        },
+        {
+          "label": "willow",
+          "description": ""
+        },
+        {
+          "label": "orkide",
+          "description": ""
+        },
+        {
+          "label": "Gerste",
+          "description": ""
+        },
+        {
+          "label": "sauge",
+          "description": ""
+        }
+      ]
+    },
+    "public_figures_us_tr_mixed": {
+      "title": "Cross-cultural Leaders, Thinkers, and Cultural Icons",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "Abraham Lincoln",
+          "description": "16th U.S. president; led Union during Civil War; Emancipation Proclamation; symbol of abolition and national unity."
+        },
+        {
+          "label": "Franklin D. Roosevelt",
+          "description": "32nd U.S. president; New Deal architect; led during Great Depression and WWII; expanded executive role in modern American state."
+        },
+        {
+          "label": "Ruth Bader Ginsburg",
+          "description": "U.S. Supreme Court justice; advocate for gender equality and civil liberties; cultural icon of legal feminism."
+        },
+        {
+          "label": "Mustafa Kemal Atatürk",
+          "description": "Founder and first President of modern Turkey; secularizing and reforming nationalist leader; symbol of Turkish modernization."
+        },
+        {
+          "label": "İsmet İnönü",
+          "description": "Second President of Turkey; Atatürk's close ally; led early Republican stabilization and multiparty transition."
+        },
+        {
+          "label": "Bülent Ecevit",
+          "description": "Turkish statesman and poet; center-left prime minister known for social democracy and 1974 Cyprus intervention."
+        },
+        {
+          "label": "Grace Hopper",
+          "description": "Pioneering computer scientist and U.S. Navy rear admiral; developed early compilers and popularized 'debugging'."
+        },
+        {
+          "label": "Katherine Johnson",
+          "description": "African American mathematician at NASA; calculated trajectories for early U.S. human spaceflights; symbol of STEM breakthroughs against discrimination."
+        },
+        {
+          "label": "George Washington Carver",
+          "description": "Agricultural scientist and inventor; promoted crop rotation and peanut-derived products; emblematic of applied science and rural uplift."
+        },
+        {
+          "label": "Cahit Arf",
+          "description": "Turkish mathematician known for Arf invariant and contributions to algebra; major figure in Turkish mathematical life."
+        },
+        {
+          "label": "Aziz Sancar",
+          "description": "Turkish-American biochemist; Nobel laureate for DNA repair research; bridge between Turkish and international science."
+        },
+        {
+          "label": "Canan Dağdeviren",
+          "description": "Turkish scientist and inventor in biomedical engineering; developer of wearable medical devices and biocompatible materials."
+        },
+        {
+          "label": "Maya Angelou",
+          "description": "American poet, memoirist, and civil rights activist; voice of resilience, identity, and cultural memory."
+        },
+        {
+          "label": "Georgia O'Keeffe",
+          "description": "American modernist painter; known for large-scale flowers and desert landscapes; symbol of American modern art and independence."
+        },
+        {
+          "label": "Louis Armstrong",
+          "description": "influential jazz trumpeter and singer; key figure in shaping jazz and American popular music."
+        },
+        {
+          "label": "Yaşar Kemal",
+          "description": "Turkish novelist and social realist; chronicler of rural Anatolia and advocate for marginalized communities."
+        },
+        {
+          "label": "Nâzım Hikmet",
+          "description": ""
+        },
+        {
+          "label": "Barış Manço",
+          "description": ""
+        },
+        {
+          "label": "Jackie Robinson",
+          "description": ""
+        },
+        {
+          "label": "Billie Jean King",
+          "description": ""
+        },
+        {
+          "label": "Michael Jordan",
+          "description": ""
+        },
+        {
+          "label": "Naim Süleymanoğlu",
+          "description": ""
+        },
+        {
+          "label": "Mete Gazoz",
+          "description": ""
+        },
+        {
+          "label": "Busenaz Sürmeneli",
+          "description": ""
+        }
+      ]
+    },
+    "historic_events_global_en": {
+      "title": "Key Political, Technological, and Social Turning Points (Global Modern Era)",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "Assassination of Archduke Franz Ferdinand",
+          "description": "Triggering event in Sarajevo 1914 that precipitated World War I and large-scale geopolitical realignment; high-casualty chain-reaction catalyst."
+        },
+        {
+          "label": "Battle of the Somme",
+          "description": "1916 WWI industrialized trench battle noted for massive casualties and tactical stalemate; exemplifies modern total-war attrition."
+        },
+        {
+          "label": "Armistice of 1918",
+          "description": "Ceasefire ending major hostilities of WWI (11 Nov 1918) and beginning postwar treaties, national boundary reshaping, and social upheaval."
+        },
+        {
+          "label": "Invasion of Poland",
+          "description": "1939 German and later Soviet invasions marking WWII outbreak in Europe and start of large-scale mechanized warfare."
+        },
+        {
+          "label": "Battle of Stalingrad",
+          "description": "1942–1943 turning-point WWII Eastern Front battle signaling Axis retreat and massive urban-industrial warfare losses."
+        },
+        {
+          "label": "D-Day landings",
+          "description": "Allied Normandy amphibious invasion (June 1944) initiating Western liberation of Nazi-occupied Europe and Allied strategic coordination."
+        },
+        {
+          "label": "American Revolution",
+          "description": "Late-18th-century colonial independence movement (1775–1783) establishing a republican nation and inspiring later democratic movements."
+        },
+        {
+          "label": "French Revolution",
+          "description": "1789–1799 radical political and social upheaval overthrowing monarchy, spreading nationalism and modern political ideology."
+        },
+        {
+          "label": "Haitian Revolution",
+          "description": "1791–1804 successful enslaved people's revolt creating first Black republic and challenging colonial slavery systems."
+        },
+        {
+          "label": "Russian Revolution",
+          "description": "1917 Bolshevik-led overthrow transforming imperial Russia into the Soviet state and reshaping 20th-century ideology and geopolitics."
+        },
+        {
+          "label": "Chinese Revolution",
+          "description": "20th-century revolutionary processes culminating in 1949 PRC founding; nationalist/communist conflict reshaped East Asian order."
+        },
+        {
+          "label": "Iranian Revolution",
+          "description": "1979 overthrow of the Pahlavi monarchy establishing Islamic Republic; pivotal in Middle Eastern political realignment and ideological export."
+        },
+        {
+          "label": "Indian Independence",
+          "description": "1947 end of British colonial rule in India, partition into India and Pakistan, major decolonization milestone with mass migration."
+        },
+        {
+          "label": "March on Washington",
+          "description": "1963 civil rights demonstration in Washington, D.C., centering MLK's 'I Have a Dream' speech and federal civil-rights momentum."
+        },
+        {
+          "label": "Civil Rights Act of 1964",
+          "description": "U.S. federal law outlawing major forms of discrimination, institutionalizing civil-rights legal framework and legislative reform."
+        },
+        {
+          "label": "End of apartheid",
+          "description": "Early 1990s dismantling of South African racial-segregation system, Nelson Mandela's presidency symbolizing transition to majority rule."
+        },
+        {
+          "label": "Ghanaian Independence",
+          "description": "1957 Gold Coast's peaceful transition to independent Ghana, early sub-Saharan African decolonization exemplar."
+        },
+        {
+          "label": "Women's suffrage in New Zealand",
+          "description": "1893 legal enfranchisement making New Zealand the first self-governing country to grant national women's suffrage."
+        },
+        {
+          "label": "Gutenberg printing press",
+          "description": "15th-century movable-type innovation enabling mass book production, accelerating literacy, information spread, and Reformation-era change."
+        },
+        {
+          "label": "Darwin publishes On the Origin of Species",
+          "description": "1859 foundational scientific work establishing natural selection theory and transforming biological thought and societal debates."
+        },
+        {
+          "label": "First powered flight",
+          "description": "1903 Wright brothers' sustained powered aircraft flight initiating powered aviation era and rapid transport/warfare shifts."
+        },
+        {
+          "label": "Discovery of penicillin",
+          "description": "1928 Fleming's antibiotic discovery leading to modern antibiotics, drastically reducing infection mortality and changing medicine."
+        },
+        {
+          "label": "Apollo 11 Moon landing",
+          "description": "1969 NASA mission achieving first human lunar landing, symbolizing technological prowess, Cold War competition, and scientific ambition."
+        },
+        {
+          "label": "Birth of the World Wide Web",
+          "description": "1989–1990 Tim Berners-Lee's creation of WWW protocols enabling global hyperlinked information exchange and digital transformation."
+        }
+      ]
+    },
+    "ambiguous_animals_en": {
+      "title": "Mixed taxa and homonyms (animal, tech, music, machinery)",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "bat",
+          "description": "Nocturnal flying mammal; also sports implement and baseball/cryptography terms."
+        },
+        {
+          "label": "mole",
+          "description": "Small burrowing mammal; also espionage/infiltrator and skin lesion terms."
+        },
+        {
+          "label": "seal",
+          "description": "Marine mammal; also official stamp/closure device and Navy unit connotations."
+        },
+        {
+          "label": "jaguar",
+          "description": "Large spotted big cat; also luxury car brand and sports team name."
+        },
+        {
+          "label": "crane",
+          "description": "Long-necked wading bird; also heavy-lifting construction machine and origami form."
+        },
+        {
+          "label": "turkey",
+          "description": "Large game bird; also failure/flop in performance slang and national symbol (USA)."
+        },
+        {
+          "label": "swift",
+          "description": "Small fast insectivorous bird; also programming language and general descriptor for speed."
+        },
+        {
+          "label": "kiwi",
+          "description": "Flightless bird endemic to New Zealand; also New Zealander demonym and fruit name."
+        },
+        {
+          "label": "bass",
+          "description": "Low-frequency fish (sea bass) and low-register musical voice/instrument (bass)."
+        },
+        {
+          "label": "ray",
+          "description": "Cartilaginous fish (manta/ stingray) and radiating light beam; also person named Ray."
+        },
+        {
+          "label": "sole",
+          "description": "Flatfish species and footwear bottom; also meaning 'only' in adjective use."
+        },
+        {
+          "label": "tang",
+          "description": "Saltwater tropical fish (tang) and strong citrus-flavored drink/essence; also cultural taste reference."
+        },
+        {
+          "label": "python",
+          "description": "Large constrictor snake genus; also high-level programming language and mythological reference."
+        },
+        {
+          "label": "cobra",
+          "description": "Venomous hooded snake genus and military tank/vehicle namesake; symbolic of danger."
+        },
+        {
+          "label": "gecko",
+          "description": "Small adhesive-toed lizard often associated with pest control and adhesive technology analogies."
+        },
+        {
+          "label": "monitor",
+          "description": "Lizard genus (monitor lizard) and display device/computing process that observes system state."
+        }
+      ]
+    },
+    "nonsense_flat": {
+      "title": "Zorfel-plimnax Qavito Seed Set",
+      "relationship_mode": "balanced",
+      "terms": [
+        {
+          "label": "zorfel",
+          "description": "Small nocturnal scavenger-like creature in the coastal marshes; agile, keen-scented, often depicted with mottled grey fur in regional folktales."
+        },
+        {
+          "label": "plimnax",
+          "description": "Stout freshwater fish with iridescent scales used in local cuisine and trade; migration tied to seasonal rains."
+        },
+        {
+          "label": "qavito",
+          "description": "Ceramic amphora style originating in the highlands, recognizable by spiral ridges and a narrow neck; used for storing fermented grain drinks."
+        },
+        {
+          "label": "brundek",
+          "description": "Rudimentary wind-harvesting device—horizontal blades mounted on a mast for low-speed breezes; early mechanical technology in coastal villages."
+        },
+        {
+          "label": "wexali",
+          "description": "Festival of first harvest celebrated with lantern processions and communal bread; symbolizes communal renewal."
+        },
+        {
+          "label": "tromfip",
+          "description": "Sharp-edged hand tool with a curved blade for pruning hereditary orchard trees; emblem of gardener guilds."
+        },
+        {
+          "label": "yuldra",
+          "description": "Tall swamp reed used for weaving mats and thatching; fibers resistant to rot when treated with smoke."
+        },
+        {
+          "label": "kespong",
+          "description": "Spongy mineral deposit found in limestone caves used as a mild abrasive and in ritual cleansing baths."
+        },
+        {
+          "label": "navrix",
+          "description": "Compact navigational chart format combining tide lines and star bearings used by small-boat fishers."
+        },
+        {
+          "label": "jophal",
+          "description": "Monthly market cluster located at a river bend, known for traded medicinal herbs and bird plumage."
+        },
+        {
+          "label": "curnez",
+          "description": "Low, rounded dwelling with earth-packed walls; common among upland herders for thermal mass and durability."
+        },
+        {
+          "label": "vaskim",
+          "description": "Ceremonial cloak woven from dyed vild-silk, reserved for village elders during oath ceremonies."
+        },
+        {
+          "label": "drelpo",
+          "description": "Small ledger used to record seed shares and labor rotations; shorthand annotations denote family obligations."
+        },
+        {
+          "label": "huxari",
+          "description": "Brightly patterned medicinal root with mild analgesic properties used in poultices and teas."
+        },
+        {
+          "label": "bemqot",
+          "description": "Contrasting coastal dune habitat—open, wind-scoured flats versus the sheltered marsh where zorfel dwell; supports different flora and fauna."
+        },
+        {
+          "label": "sivlup",
+          "description": "Childhood rhyme and counting game mapping local stars to fishing spots; mnemonic for safe tides transmitted orally."
+        }
+      ]
+    }
+  }
+}

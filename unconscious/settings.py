@@ -44,6 +44,19 @@ def env_path(name, default):
     return path if path.is_absolute() else BASE_DIR / path
 
 
+def env_optional_positive_int(name):
+    value = os.environ.get(name, '').strip()
+    if not value:
+        return None
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise ImproperlyConfigured(f'{name} must be a positive integer.') from exc
+    if parsed <= 0:
+        raise ImproperlyConfigured(f'{name} must be a positive integer.')
+    return parsed
+
+
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
@@ -166,10 +179,28 @@ EMAIL_BACKEND = os.environ.get(
 )
 
 OPENAI_API_KEY = os.environ.get('OPENAI_API_KEY', '')
+COHERE_API_KEY = os.environ.get('COHERE_API_KEY', '')
+EMBEDDING_PROVIDER = os.environ.get('EMBEDDING_PROVIDER', 'openai').strip().lower()
+if EMBEDDING_PROVIDER not in {'openai', 'cohere'}:
+    raise ImproperlyConfigured('EMBEDDING_PROVIDER must be openai or cohere.')
 OPENAI_EMBEDDING_MODEL = os.environ.get(
     'OPENAI_EMBEDDING_MODEL',
     'text-embedding-3-small',
 )
+OPENAI_EMBEDDING_DIMENSIONS = env_optional_positive_int('OPENAI_EMBEDDING_DIMENSIONS')
+COHERE_EMBEDDING_MODEL = os.environ.get(
+    'COHERE_EMBEDDING_MODEL',
+    'embed-multilingual-v3.0',
+)
+COHERE_EMBEDDING_INPUT_TYPE = os.environ.get(
+    'COHERE_EMBEDDING_INPUT_TYPE',
+    'clustering',
+)
+if COHERE_EMBEDDING_INPUT_TYPE not in {'clustering', 'classification', 'search_document'}:
+    raise ImproperlyConfigured(
+        'COHERE_EMBEDDING_INPUT_TYPE must be clustering, classification, or search_document.'
+    )
+COHERE_EMBEDDING_DIMENSIONS = env_optional_positive_int('COHERE_EMBEDDING_DIMENSIONS')
 OPENAI_EXPANSION_MODEL = os.environ.get('OPENAI_EXPANSION_MODEL', 'gpt-5-mini')
 
 STRIPE_PUBLIC_KEY = os.environ.get('STRIPE_PUBLIC_KEY', '')

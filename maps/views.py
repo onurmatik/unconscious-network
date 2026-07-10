@@ -15,7 +15,7 @@ from .services import (
     create_map_draft_from_seed,
     fork_version,
     graph_json_for_version,
-    graph_json_with_distances,
+    strict_graph_json_payload,
     latest_published_versions,
     map_of_day_version,
     normalize_relationship_mode,
@@ -29,6 +29,13 @@ from .services import (
 )
 
 
+def _graph_payload_or_error(loader):
+    try:
+        return loader()
+    except GraphInputError as exc:
+        return {"error": str(exc)}
+
+
 def index(request):
     today = timezone.localdate()
     editorial_selection = (
@@ -38,7 +45,11 @@ def index(request):
     )
     featured_version = editorial_selection.version if editorial_selection else map_of_day_version(today)
     recent_maps = latest_published_versions(limit=8)
-    featured_graph_payload = graph_json_for_version(featured_version) if featured_version else None
+    featured_graph_payload = (
+        _graph_payload_or_error(lambda: graph_json_for_version(featured_version))
+        if featured_version
+        else None
+    )
     return render(
         request,
         "maps/index.html",
@@ -108,14 +119,16 @@ def detail(request, public_id: UUID):
         showing_draft = True
 
     version = None if showing_draft else concept_map.latest_published_version
-    graph_payload = (
-        graph_json_with_distances(
-            concept_map.draft_graph_json,
-            concept_map.draft_node_records,
-            include_descriptions=True,
+    graph_payload = _graph_payload_or_error(
+        lambda: (
+            strict_graph_json_payload(
+                concept_map.draft_graph_json,
+                concept_map.draft_node_records,
+                include_descriptions=True,
+            )
+            if showing_draft
+            else graph_json_for_version(version)
         )
-        if showing_draft
-        else graph_json_for_version(version)
     )
     title = concept_map.draft_title if showing_draft else version.title
 
@@ -165,7 +178,7 @@ def version_detail(request, public_id: UUID, version_number: int):
             "concept_map": concept_map,
             "version": version,
             "version_history": concept_map.versions.all(),
-            "graph_payload": graph_json_for_version(version),
+            "graph_payload": _graph_payload_or_error(lambda: graph_json_for_version(version)),
             "title": version.title,
             "is_owner": is_owner,
             "showing_draft": False,

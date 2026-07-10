@@ -1,0 +1,279 @@
+{
+  "generated_at": "2026-07-10T07:36:46.750275+00:00",
+  "datasets": {
+    "living_things_multilingual": {
+      "title": "Multilingual fauna and flora mix",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "lion",
+          "description": "big terrestrial mammals: large carnivorous mammal; social pride-living feline"
+        },
+        {
+          "label": "kaplan",
+          "description": "big terrestrial mammals: Turkish word for tiger; large striped carnivorous feline"
+        },
+        {
+          "label": "águila",
+          "description": "birds of prey: Spanish word for eagle; large diurnal raptor"
+        },
+        {
+          "label": "Eule",
+          "description": "nocturnal birds: German word for owl; nocturnal raptor with forward-facing eyes"
+        },
+        {
+          "label": "requin",
+          "description": "marine predators: French word for shark; large marine cartilaginous predator"
+        },
+        {
+          "label": "somon",
+          "description": "migratory fish: Turkish word for salmon; migratory anadromous fish"
+        },
+        {
+          "label": "abeja",
+          "description": "pollinating insects: Spanish word for bee; social pollen-collecting insect"
+        },
+        {
+          "label": "kelebek",
+          "description": "pollinating insects: Turkish word for butterfly; diurnal nectar-feeding insect"
+        },
+        {
+          "label": "horse",
+          "description": "domesticated ungulates: large domesticated ungulate used for riding and work"
+        },
+        {
+          "label": "ahtapot",
+          "description": "intelligent mollusks: Turkish word for octopus; intelligent cephalopod with eight arms"
+        },
+        {
+          "label": "perroquet",
+          "description": "tropical birds: French word for parrot; vocalizing tropical bird often kept as pet"
+        },
+        {
+          "label": "Schnecke",
+          "description": "terrestrial gastropods: German word for snail; slow-moving gastropod with coiled shell"
+        },
+        {
+          "label": "oak",
+          "description": "deciduous trees: large deciduous tree genus (Quercus) with lobed leaves"
+        },
+        {
+          "label": "çam",
+          "description": "conifers: Turkish word for pine; evergreen conifer with needle leaves"
+        },
+        {
+          "label": "rosa",
+          "description": "ornamental flowering shrubs: Spanish/Latin word for rose; woody flowering shrub with fragrant blooms"
+        },
+        {
+          "label": "Tulpe",
+          "description": "bulbous spring flowers: German word for tulip; bulbous spring-flowering plant with showy cup-shaped blooms"
+        },
+        {
+          "label": "blé",
+          "description": ""
+        },
+        {
+          "label": "pirinç",
+          "description": ""
+        },
+        {
+          "label": "albahaca",
+          "description": ""
+        },
+        {
+          "label": "nane",
+          "description": ""
+        },
+        {
+          "label": "willow",
+          "description": ""
+        },
+        {
+          "label": "orkide",
+          "description": ""
+        },
+        {
+          "label": "Gerste",
+          "description": ""
+        },
+        {
+          "label": "sauge",
+          "description": ""
+        }
+      ]
+    },
+    "public_figures_us_tr_mixed": {
+      "title": "Mixed historical figures, artists, scientists, and athletes",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "Abraham Lincoln",
+          "description": "political_leader_US: 16th U.S. President; led Union during Civil War"
+        },
+        {
+          "label": "Franklin D. Roosevelt",
+          "description": "political_leader_US: U.S. President who led during Great Depression and WWII"
+        },
+        {
+          "label": "Ruth Bader Ginsburg",
+          "description": "US_judicial_figure: U.S. Supreme Court Justice known for gender-equality jurisprudence"
+        },
+        {
+          "label": "Mustafa Kemal Atatürk",
+          "description": "political_leader_Turkey: Founder and first President of modern Turkey; secular reforms"
+        },
+        {
+          "label": "İsmet İnönü",
+          "description": "political_leader_Turkey: Second President of Turkey; wartime and multiparty transition leader"
+        },
+        {
+          "label": "Bülent Ecevit",
+          "description": "political_leader_Turkey: Turkish Prime Minister and poet; social-democratic leader"
+        },
+        {
+          "label": "Grace Hopper",
+          "description": "computer_scientist_pioneer: Computer scientist and US Navy rear admiral; developed early compilers"
+        },
+        {
+          "label": "Katherine Johnson",
+          "description": "computer_scientist_pioneer: NASA mathematician; orbital mechanics calculator for early spaceflights"
+        },
+        {
+          "label": "George Washington Carver",
+          "description": "scientist_inventor_agriculture: Agricultural scientist and inventor focused on crop rotation and peanuts"
+        },
+        {
+          "label": "Cahit Arf",
+          "description": "mathematician_Turkey: Turkish mathematician known for Arf invariant in algebra"
+        },
+        {
+          "label": "Aziz Sancar",
+          "description": "scientist_Turkey: Biochemist and Nobel laureate for DNA repair mechanisms"
+        },
+        {
+          "label": "Canan Dağdeviren",
+          "description": "scientist_Turkey: Inventor and biomedical engineer developing wearable devices"
+        },
+        {
+          "label": "Maya Angelou",
+          "description": "writer_artist_US: Poet and memoirist addressing identity and civil rights"
+        },
+        {
+          "label": "Georgia O'Keeffe",
+          "description": "writer_artist_US: Painter known for modernist depictions of flowers and landscapes"
+        },
+        {
+          "label": "Louis Armstrong",
+          "description": "musician_US: Jazz trumpeter and singer; major figure in American music"
+        },
+        {
+          "label": "Yaşar Kemal",
+          "description": "writer_Turkey: Turkish novelist known for rural epic narratives"
+        },
+        {
+          "label": "Nâzım Hikmet",
+          "description": "writer_Turkey: Turkish poet known for revolutionary and lyrical verse"
+        },
+        {
+          "label": "Barış Manço",
+          "description": "musician_Turkey: Turkish singer-songwriter and television personality"
+        },
+        {
+          "label": "Jackie Robinson",
+          "description": "athlete_US_pioneer: Baseball player who broke MLB racial segregation barrier"
+        },
+        {
+          "label": "Billie Jean King",
+          "description": "athlete_US_pioneer: Tennis player and advocate for gender equality in sports"
+        },
+        {
+          "label": "Michael Jordan",
+          "description": "athlete_US_pioneer: Basketball player; global sports and cultural icon"
+        },
+        {
+          "label": "Naim Süleymanoğlu",
+          "description": "athlete_Turkey_olympic: Turkish weightlifter and Olympic champion notable for lightweight records"
+        },
+        {
+          "label": "Mete Gazoz",
+          "description": "athlete_Turkey_olympic: Turkish archer and Olympic gold medalist"
+        },
+        {
+          "label": "Busenaz Sürmeneli",
+          "description": "athlete_Turkey_olympic: Turkish boxer and Olympic gold medalist in welterweight"
+        }
+      ]
+    },
+    "nonsense_flat": {
+      "title": "Zorfel seed lexicon",
+      "relationship_mode": "balanced",
+      "terms": [
+        {
+          "label": "zorfel",
+          "description": "unknown: unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "plimnax",
+          "description": "unknown: unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "qavito",
+          "description": "unknown: unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "brundek",
+          "description": "unknown: unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "wexali",
+          "description": "unknown: unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "tromfip",
+          "description": "unknown: unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "yuldra",
+          "description": "unknown: unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "kespong",
+          "description": "unknown: unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "navrix",
+          "description": "unknown: unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "jophal",
+          "description": "unknown: unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "curnez",
+          "description": "unknown: unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "vaskim",
+          "description": "unknown: unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "drelpo",
+          "description": "unknown: unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "huxari",
+          "description": "unknown: unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "bemqot",
+          "description": "unknown: unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "sivlup",
+          "description": "unknown: unknown or coined term; meaning not established by this list"
+        }
+      ]
+    }
+  }
+}

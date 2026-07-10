@@ -1,0 +1,44 @@
+[
+  {
+    "viewport": "desktop",
+    "width": 960,
+    "height": 640,
+    "datasets": 16,
+    "terms": 322,
+    "collision_free_visible_count": 322,
+    "collision_free_visible_ratio": 1.0,
+    "worst_dataset": "ambiguous_animals_en",
+    "worst_dataset_visible_ratio": 1.0,
+    "clusters_with_visible_node_label": 59,
+    "predicted_clusters": 59,
+    "cluster_label_coverage_ratio": 1.0
+  },
+  {
+    "viewport": "compact",
+    "width": 520,
+    "height": 560,
+    "datasets": 16,
+    "terms": 322,
+    "collision_free_visible_count": 314,
+    "collision_free_visible_ratio": 0.9752,
+    "worst_dataset": "historic_events_global_en",
+    "worst_dataset_visible_ratio": 0.8333,
+    "clusters_with_visible_node_label": 59,
+    "predicted_clusters": 59,
+    "cluster_label_coverage_ratio": 1.0
+  },
+  {
+    "viewport": "mobile",
+    "width": 390,
+    "height": 520,
+    "datasets": 16,
+    "terms": 322,
+    "collision_free_visible_count": 294,
+    "collision_free_visible_ratio": 0.913,
+    "worst_dataset": "historic_events_global_en",
+    "worst_dataset_visible_ratio": 0.625,
+    "clusters_with_visible_node_label": 58,
+    "predicted_clusters": 59,
+    "cluster_label_coverage_ratio": 0.9831
+  }
+]

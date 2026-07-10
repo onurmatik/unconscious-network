@@ -1,0 +1,274 @@
+# Semantic Geometry
+
+## Goal
+
+The map should reveal useful structure *inside the supplied concept set* while
+keeping the original embedding similarity available for inspection. These are
+different jobs, so the pipeline keeps separate representations for semantic
+measurement, relative layout, clustering, and display.
+
+## Why a distance power is not the core fix
+
+For L2-normalized vectors with cosine similarity `s`:
+
+```text
+cosine distance = 1 - s
+Euclidean distance = sqrt(2 - 2s)
+angular distance = acos(s) / pi
+```
+
+All three produce the same nearest-neighbor order. Any strictly increasing
+`f(d)`, including `d^2` or a safe logarithmic transform, also preserves that
+order. A transform can change a force layout, MDS objective, threshold, or
+linkage result, but it does not add semantic information.
+
+The previous frontend already min-max normalized each map and applied a
+piecewise `1.35` power curve. The remaining problem was architectural: a
+fully-connected force graph tried to satisfy every pairwise constraint while
+collision and repulsion forces contradicted the closest target distances.
+
+## Geometry v1
+
+`maps.geometry.build_semantic_geometry()` is language-agnostic and uses no
+stemming, dictionaries, translated labels, or category rules.
+
+1. L2-normalize every embedding.
+2. Keep raw cosine similarity and `1 - cosine` as the inspectable semantic
+   values.
+3. For sets with at least four items, subtract the set centroid and normalize
+   the residual vectors. This removes the direction shared by the whole set
+   (for example, generic "animal-ness") and exposes within-set facets.
+4. Compute angular distance from the residual cosine values.
+5. Project that complete distance matrix to two dimensions with deterministic
+   classical MDS.
+6. Choose deterministic average-linkage clusters using silhouette across a
+   bounded candidate count. Weak/equidistant structure remains one cluster.
+7. Persist raw and relative pair values, 2D coordinates, cluster membership,
+   member-derived summaries, projection stress, and neighbor preservation.
+
+Set-centering deliberately makes the layout relative to the current set.
+Raw cosine values remain available for comparisons that need a stable model
+scale across maps.
+
+## Cluster-reading display
+
+For new semantic snapshots, the browser treats the persisted MDS coordinates
+as the layout source of truth instead of running another force simulation.
+Pastel regions wrap each geometric cluster, and their labels come from the
+cluster's representative concepts in `meta.clusters`; the UI does not assign
+fixed domain names such as "animals" or "perception". The same labels appear
+in the legend and owner item list so readers can connect the visual field back
+to individual concepts. The renderer accepts only the
+`set_centered_angular_mds_v1` contract. Missing D3, invalid coordinates,
+incomplete pair geometry, or a legacy layout model produces an explicit error;
+there is no alternate renderer or force-layout path.
+Migration `maps.0002_delete_legacy_graphs` removes pre-contract maps rather
+than translating them at read time.
+
+## Embedding provider and dimensions
+
+Raw embedding coordinates are not independently meaningful semantic axes, so
+the application does not hand-pick or manually weight them. A rotated latent
+space preserves cosine similarity while changing every such coordinate rule.
+
+The runtime supports explicit OpenAI and Cohere providers. OpenAI's
+`OPENAI_EMBEDDING_DIMENSIONS` uses the model-trained shortening exposed by its
+`dimensions` parameter. Cohere Embed v4 uses `COHERE_EMBEDDING_DIMENSIONS`;
+multilingual v3 has a fixed 1024-dimensional output.
+
+The evaluated one-size production configuration is:
+
+```text
+EMBEDDING_PROVIDER=cohere
+COHERE_EMBEDDING_MODEL=embed-multilingual-v3.0
+COHERE_EMBEDDING_INPUT_TYPE=clustering
+```
+
+If `EMBEDDING_PROVIDER` is absent, the code keeps `openai` as a backward-
+compatible default. The selected provider, model, input type, dimensions, and
+description-contract version are persisted with every new graph.
+
+## Evaluation snapshot (2026-07-10)
+
+The reproducible benchmark in `evals/semantic_geometry/` covers 16 reviewed
+sets and 25 embedding configurations. It includes English, Turkish, mixed
+English/Turkish/Spanish/German/French labels, animals, plants, combined living
+things, public figures, historical events, ambiguous words, small sets, and
+invented tokens. The full run produced 6,150 metric rows across:
+
+- OpenAI `text-embedding-3-small` at 256/512/1024/1536 dimensions;
+- OpenAI `text-embedding-3-large` at 256/512/1024/1536/3072 dimensions;
+- Cohere Embed v4 at 256/512/1024/1536 dimensions with `clustering`,
+  `classification`, and `search_document` input types;
+- Cohere multilingual/English v3 controls;
+- raw and set-centered cosine/angular/Euclidean, squared, and safe-log
+  distance variants; and
+- provider dimensions versus local prefix, top-variance, variance-weighted,
+  standardized, and per-set PCA feature variants.
+
+Structured-set quality combines pair AUC, nearest-neighbor purity, ARI/NMI,
+projection stress, and 2D neighbor preservation. A deliberately meaningless
+set supplies a separate false-cluster check. Gold groups encode one useful
+reading, not the only valid semantic hierarchy.
+
+### One-size recommendation
+
+The final provider decision uses three independent runs of the application's
+real `interpret_seed` description path. Every run contains all 16 sets, exact
+label coverage, non-empty descriptions, and identical neutral descriptions for
+unknown tokens. `replicate robustness` weights mean robust score 60%, the worst
+prompt replicate 30%, and the nonsense pass 10%.
+
+| Configuration | Replicate robustness | Mean robust | Worst replicate | Pair AUC | ARI | Worst dataset | Nonsense clusters |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cohere multilingual v3 / 1024 / `clustering` | 0.8030 | 0.7876 | 0.7681 | 0.9179 | 0.6487 | 0.6202 | 1 |
+| OpenAI large / 1024 | 0.7939 | 0.7724 | 0.7681 | 0.9156 | 0.6693 | 0.5666 | 1 |
+| OpenAI small / 1536 | 0.7906 | 0.7689 | 0.7642 | 0.9090 | 0.6463 | 0.5693 | 1 |
+| OpenAI large / 3072 | 0.7886 | 0.7692 | 0.7569 | 0.9124 | 0.6513 | 0.5520 | 1 |
+| Cohere v4 / 1024 / `clustering` | 0.7720 | 0.7531 | 0.7338 | 0.8966 | 0.5725 | 0.5705 | 1 |
+
+Cohere multilingual v3 is the best one-size configuration across model quality,
+prompt-replicate robustness, Turkish/mixed-language coverage, and worst-case
+set quality. The application now has a provider abstraction and the local
+`.env` selects this configuration. OpenAI remains an explicit supported
+provider, not a silent runtime fallback.
+
+### Distance transforms and cluster confidence
+
+For OpenAI small/1536, centered cosine and squared distance improve structured
+fit but confidently turn the flat nonsense control into six clusters. Angular
+distance keeps one cluster and retains a 0.9088 robust score. Safe-log distance
+also avoids false structure but has higher projection stress and a slightly
+lower score. Since all strictly monotone transforms preserve neighbor order,
+their only benefit or harm comes from projection and clustering objectives.
+
+A production-context sweep found `0.08` to be the useful shared minimum. At
+`0.06`, 18 of 23 full-coverage configurations invent structure in the nonsense
+control. At `0.08`, every leading OpenAI and Cohere configuration keeps nonsense
+as one cluster; only the low-ranked Cohere v4/256 `classification` variant
+fails. Raising the threshold to `0.10` suppresses visually meaningful groups
+in global history, mixed living things, and US public figures. For OpenAI
+small/1536, `0.08` improves robust score from 0.7527 to 0.7678 without a noise
+regression. Production therefore uses `cluster_min_silhouette = 0.08`.
+
+### Dimensions, languages, and local feature weighting
+
+The English-only Cohere v3 model is strong on its supported subset, but cannot
+serve Turkish, mixed-language, or synthetic controls and is not a one-size
+candidate. The small-set cut still contains only one six-item dataset. There
+is not enough subgroup evidence to justify a size- or language-specific router;
+Cohere multilingual v3/1024 is the simpler shared path.
+
+Selecting the 256 locally highest-variance OpenAI-small dimensions improves
+the contextual mean by 0.0053 but regresses the mixed living-things set by
+0.0096. Prefix slicing, variance weighting, standardization, and per-set PCA
+also have negative cases. The application therefore uses only the provider's
+trained `dimensions` option and does not assign local semantic meaning or
+weights to individual axes.
+
+An additional input-blend study embedded stable bare labels and stochastic
+`label: description` text separately, then mixed normalized vectors at
+25/50/75% label weights across two prompt replicates. Every blend underperformed
+context-only embeddings for both OpenAI finalists. The application therefore
+does not add a second embedding call or a hand-tuned label/context weight.
+
+### Production AI description contract
+
+The production path embeds `label: private description`, so description quality
+matters more than the small differences among leading embedding models. The
+original prompt produced verbose biographies, alternate senses, and invented
+definitions for nonsense tokens. On the initial eight-set production-context
+evaluation, OpenAI small/1536 had mean ARI 0.0295 and pair AUC 0.8392.
+
+The revised generic prompt asks for one intended sense, a short shared
+type/domain phrase, a single English helper vocabulary across label languages,
+at most one distinguishing attribute, and the same neutral description for
+unknown/coined terms. Structured Outputs now require exact list cardinality and
+non-empty descriptions. The service checks label coverage, retries the fixed
+list once when necessary, and raises a visible error rather than silently
+embedding partially bare input. Three complete 16-set runs passed this contract;
+all pure and mixed-in nonsense labels retained the same neutral description.
+
+Generative descriptions remain stochastic, and domain-versus-country readings
+for mixed public figures are genuinely ambiguous, so weak-silhouette maps and
+prompt outputs should still be sampled in production.
+
+### Label readability and responsive density
+
+Semantic coordinates must not move to make labels fit. The deterministic
+label solver in `static/maps/label-layout.js` therefore holds all MDS nodes
+fixed and searches candidate text positions around them. At a browser-like 960×640 viewport with a
+bold 12-pixel font proxy, the current centered-above rule produces 151
+overlapping label pairs and 225 labels crossing another node across the 16
+winning layouts. The candidate placement reduces both counts to zero with zero
+boundary violations.
+
+Showing every label is not a reliable one-size policy for narrow screens. A
+collision-free disclosure pass gives the following evidence-backed route:
+
+| Viewport | Labels visible without collisions | Worst dataset | Predicted clusters with a visible node label |
+| --- | ---: | ---: | ---: |
+| 960×640 | 322/322 (100%) | 100% | 59/59 |
+| 520×560 | 314/322 (97.5%) | 83.3% | 59/59 |
+| 390×520 | 294/322 (91.3%) | 62.5% | 58/59 |
+
+The production display policy is therefore full collision-aware labels at
+desktop width, then hide only conflicting compact/mobile labels while keeping
+every node interactive through tap/focus detail and retaining the cluster-region
+summary. `static/maps/graph.js` measures the actual SVG text, avoids both nodes
+and cluster-label pills, draws subtle leader lines for displaced labels, and
+truncates overlong visible text without changing its full ARIA/title/popover
+value.
+
+Rendered browser QA used the 24-item mixed US/TR public-figures map and the
+24-item global-history long-label map. At a 1280-pixel browser viewport, both
+1230×570 graph surfaces showed 24/24 labels with zero actual DOM box overlaps
+against labels, foreign nodes, or cluster labels. At a 390-pixel browser
+viewport, the 340×570 public-figures graph showed 15/24 labels with the same
+zero-overlap invariants; tapping a hidden `Franklin D. Roosevelt` node opened
+the full label and description in its popover. The table above remains the
+font-metric benchmark across all 16 sets; production browser checks use exact
+SVG bounding boxes. Reproducible measurements are in
+`output/semantic-geometry/label-layout/`, and the inspected before/after sheet is
+`output/semantic-geometry/figures/label_collision_before_after.png`.
+
+The executed analysis is in `docs/semantic-geometry-evaluation.ipynb`; reviewed
+contact sheets are under `output/semantic-geometry/figures/`.
+
+## Quality metadata
+
+New graph snapshots include:
+
+```text
+embedding_model
+embedding_provider
+embedding_input_type
+embedding_dimensions
+embedding_input_version
+description_context_version
+distance_metric
+relative_vector_model
+layout_distance_metric
+layout_model
+projection_method
+projection_stress
+neighbor_preservation_at_3
+cluster_method
+cluster_count
+cluster_silhouette
+clusters
+```
+
+The raw pair payload remains backward compatible through `similarity` and
+`distance`; relative geometry adds `relative_similarity` and
+`layout_distance`.
+
+## References
+
+- [OpenAI embeddings API reference](https://developers.openai.com/api/reference/resources/embeddings)
+- [OpenAI embeddings guide](https://developers.openai.com/api/docs/guides/embeddings)
+- [OpenAI text-embedding-3-large model](https://developers.openai.com/api/docs/models/text-embedding-3-large)
+- [OpenAI embeddings FAQ](https://help.openai.com/en/articles/6824809-embeddings-frequently-asked-questions)
+- [Cohere Embed model comparison](https://docs.cohere.com/docs/cohere-embed)
+- [Cohere embedding input types and dimensions](https://docs.cohere.com/v1/docs/embeddings)
+- [Matryoshka Representation Learning](https://proceedings.neurips.cc/paper_files/paper/2022/file/c32319f4868da7613d78af9993100e42-Paper-Conference.pdf)

@@ -336,21 +336,19 @@
 
           function applyDraft(payload) {
             applyTitle(payload.title);
-            if (payload.graph && graphData) {
-              graphData.textContent = JSON.stringify(payload.graph);
-              window.NetworkGraph?.renderById('detail-graph');
-            }
-            const nodes = payload.graph?.nodes || [];
-            renderItems(nodes);
+            graphData.textContent = JSON.stringify(payload.graph);
+            window.NetworkGraph.renderById('detail-graph');
+            const nodes = payload.graph.nodes;
+            renderItems(nodes, payload.graph.meta);
             currentItemText = nodes.map((node) => node.label).join('\n');
-            currentAnchor = payload.meta?.anchor?.label || payload.graph?.meta?.anchor?.label || '';
+            currentAnchor = payload.graph.meta.anchor?.label || '';
             if (itemsTextarea) {
               itemsTextarea.value = currentItemText;
             }
             if (anchorInput) {
               anchorInput.value = currentAnchor;
             }
-            renderAnchorSuggestions(payload.meta?.anchor_suggestions || payload.graph?.meta?.anchor_suggestions || []);
+            renderAnchorSuggestions(payload.graph.meta.anchor_suggestions);
             setUnpublished(payload.has_unpublished_changes !== false);
           }
 
@@ -376,27 +374,30 @@
             `;
           }
 
-          function renderItems(nodes) {
+          function renderItems(nodes, meta = {}) {
             if (!itemList) return;
             const canDelete = nodes.length > 2;
             if (itemCount) itemCount.textContent = `${nodes.length} total`;
-            itemList.innerHTML = nodes.length ? nodes.map((node, index) => itemRow(node, index, canDelete)).join('') : '<p class="py-3 text-sm text-ink/60">No items yet.</p>';
+            itemList.innerHTML = nodes.length ? nodes.map((node, index) => itemRow(node, index, canDelete, meta)).join('') : '<p class="py-3 text-sm text-ink/60">No items yet.</p>';
             if (window.lucide) window.lucide.createIcons();
           }
 
-          function itemRow(node, index, canDelete) {
+          function itemRow(node, index, canDelete, meta) {
             const label = node.label || '';
             const escapedLabel = escapeHtml(label);
             const setLabel = node.set_label ? escapeHtml(node.set_label) : '';
             const setColor = safeColor(node.set_color);
+            const cluster = setLabel ? null : window.NetworkGraph.clusterReference(node, meta);
+            const referenceLabel = setLabel || escapeHtml(cluster.label);
+            const referenceColor = setLabel ? setColor : safeColor(cluster.color);
             const publicId = editor.dataset.publicId;
             return `
               <div class="flex items-center gap-2 py-2.5">
                 <span class="min-w-0 flex-1 truncate text-sm font-medium text-ink/80" title="${escapedLabel}">${escapedLabel}</span>
-                ${setLabel ? `
-                  <span class="inline-flex max-w-[7rem] shrink-0 items-center gap-1 truncate rounded-full border border-ink/10 bg-paper px-2 py-0.5 text-[10px] font-medium text-ink/55" title="${setLabel}">
-                    <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:${setColor}"></span>
-                    <span class="truncate">${setLabel}</span>
+                ${referenceLabel ? `
+                  <span class="inline-flex max-w-[7rem] shrink-0 items-center gap-1 truncate rounded-full border border-ink/10 bg-paper px-2 py-0.5 text-[10px] font-medium text-ink/55" title="${referenceLabel}" data-cluster-reference="${setLabel ? '' : cluster.id}">
+                    <span class="h-1.5 w-1.5 shrink-0 rounded-full" style="background:${referenceColor}"></span>
+                    <span class="truncate">${referenceLabel}</span>
                   </span>
                 ` : ''}
                 <form method="post" action="{% url 'maps:update_draft' concept_map.public_id %}" data-remove-item-form data-delete-url="/api/maps/${publicId}/draft/items/${index}/">
@@ -436,7 +437,7 @@
           }
 
           function safeColor(value) {
-            return /^#[0-9a-f]{6}$/i.test(String(value || '')) ? value : '#818CF8';
+            return /^#[0-9a-f]{6}$/i.test(String(value || '')) ? value : '';
           }
 
           function getCookie(name) {
@@ -448,6 +449,13 @@
               .slice(1)
               .join('=') || '';
           }
+
+          {% if not permalink_view %}
+          const initialGraph = JSON.parse(graphData.textContent);
+          if (!initialGraph.error) {
+            renderItems(initialGraph.nodes, initialGraph.meta);
+          }
+          {% endif %}
 
           titleForm?.addEventListener('submit', async (event) => {
             event.preventDefault();
@@ -547,10 +555,8 @@
               try {
                 const payload = await requestJson(publishForm.dataset.apiUrl, { method: 'POST', body: '{}' });
                 applyTitle(payload.title);
-                if (payload.graph && graphData) {
-                  graphData.textContent = JSON.stringify(payload.graph);
-                  window.NetworkGraph?.renderById('detail-graph');
-                }
+                graphData.textContent = JSON.stringify(payload.graph);
+                window.NetworkGraph.renderById('detail-graph');
                 setLatestPublished(payload.version);
                 setUnpublished(false);
                 setStatus(`Published version ${payload.version}.`, 'success');

@@ -1,0 +1,1389 @@
+{
+  "generated_at": "2026-07-10T08:07:53.537401+00:00",
+  "datasets": {
+    "animals_en": {
+      "title": "Mixed fauna seed - 16 selected",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "lion",
+          "description": "African/Asian big-cat predator; social (pride) carnivore; open-savanna hunter"
+        },
+        {
+          "label": "tiger",
+          "description": "Asian big-cat predator; solitary ambush carnivore; forest/grassland stalker"
+        },
+        {
+          "label": "wolf",
+          "description": "Canid pack predator; temperate-forest and tundra hunter; cooperative social carnivore"
+        },
+        {
+          "label": "elephant",
+          "description": "Savanna/forest proboscidean herbivore; large-bodied matriarchal social structure"
+        },
+        {
+          "label": "horse",
+          "description": "Domesticated equid; grazing ungulate adapted for cursorial locomotion; human transport partner"
+        },
+        {
+          "label": "bear",
+          "description": "Large omnivoran carnivore; temperate/boreal forest and mountain forager; seasonal hibernator"
+        },
+        {
+          "label": "eagle",
+          "description": "Diurnal raptor; aerial predator with acute vision; open-country and mountain hunter"
+        },
+        {
+          "label": "owl",
+          "description": "Nocturnal raptor; silent-flying night predator; forest and grassland rodent hunter"
+        },
+        {
+          "label": "sparrow",
+          "description": "Small passerine granivorous/omnivorous songbird common in human environments"
+        },
+        {
+          "label": "penguin",
+          "description": "Flightless, swimming seabird; Antarctic/subantarctic coastal fish diver; social breeder"
+        },
+        {
+          "label": "flamingo",
+          "description": "Wading shorebird; filter-feeding pink-plumaged social breeder in saline lakes"
+        },
+        {
+          "label": "parrot",
+          "description": "Tropical/subtropical psittaciform bird; strong beak, social and often vocal mimic"
+        },
+        {
+          "label": "shark",
+          "description": "Marine cartilaginous fish predator; active swimmer and piscivore in open/oceanic waters"
+        },
+        {
+          "label": "salmon",
+          "description": "Anadromous bony fish; freshwater spawning migration, river and ocean life stages"
+        },
+        {
+          "label": "octopus",
+          "description": "Cephalopod mollusc; benthic solitary predator with complex problem-solving and flexible body"
+        },
+        {
+          "label": "jellyfish",
+          "description": "Pelagic cnidarian; drifting gelatinous predator/stoer with simple nerve net"
+        },
+        {
+          "label": "seahorse",
+          "description": "Marine teleost; upright-swimming coastal fish with male brooding pouch"
+        },
+        {
+          "label": "stingray",
+          "description": "Benthic cartilaginous fish; dorsoventrally flattened bottom-dweller with venomous tail spine"
+        },
+        {
+          "label": "bee",
+          "description": "Social/hive Hymenoptera pollinator; nectar/pollen forager with floral mutualism"
+        },
+        {
+          "label": "butterfly",
+          "description": "Lepidopteran pollinator/nectar-feeding insect; terrestrial adult with metamorphic lifecycle"
+        },
+        {
+          "label": "ant",
+          "description": "Social terrestrial Hymenoptera; colony-based forager with division of labor"
+        },
+        {
+          "label": "spider",
+          "description": "Terrestrial arachnid predator; silk-producing ambush or web-building hunter"
+        },
+        {
+          "label": "beetle",
+          "description": "Terrestrial Coleoptera; diverse feeding strategies, often hard-bodied herbivore or detritivore"
+        },
+        {
+          "label": "snail",
+          "description": "Terrestrial or freshwater gastropod; slow-moving herbivore or detritivore with coiled shell"
+        }
+      ]
+    },
+    "animals_tr": {
+      "title": "Turkish animal list",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "aslan",
+          "description": "mammalian apex predator; large social felid (lion)"
+        },
+        {
+          "label": "kaplan",
+          "description": "mammalian solitary ambush predator; big striped felid (tiger)"
+        },
+        {
+          "label": "kurt",
+          "description": "mammalian canid; pack-hunting wild dog (wolf)"
+        },
+        {
+          "label": "fil",
+          "description": "mammalian large herbivore; trunk-bearing proboscidean (elephant)"
+        },
+        {
+          "label": "at",
+          "description": "mammalian domesticated ungulate; riding/work horse"
+        },
+        {
+          "label": "ayı",
+          "description": "mammalian omnivorous forest-dwelling ursid (bear)"
+        },
+        {
+          "label": "kartal",
+          "description": "avian raptor; large daytime predator with keen vision (eagle)"
+        },
+        {
+          "label": "baykuş",
+          "description": "avian nocturnal raptor; silent-flying owl"
+        },
+        {
+          "label": "serçe",
+          "description": "avian small passerine; common sparrow-like songbird"
+        },
+        {
+          "label": "penguen",
+          "description": "avian flightless marine bird; cold-adapted swimmer (penguin)"
+        },
+        {
+          "label": "flamingo",
+          "description": "avian wading filter-feeder with pink plumage (flamingo)"
+        },
+        {
+          "label": "papağan",
+          "description": "avian tropical parrot; vocal mimic with zygodactyl feet"
+        },
+        {
+          "label": "köpekbalığı",
+          "description": "fish cartilaginous marine predator; large shark"
+        },
+        {
+          "label": "somon",
+          "description": "fish anadromous salmonid; migratory edible salmon"
+        },
+        {
+          "label": "ahtapot",
+          "description": "molluscan cephalopod; benthic intelligent eight-armed predator (octopus)"
+        },
+        {
+          "label": "denizanası",
+          "description": "cnidarian gelatinous planktonic stinger; jellyfish"
+        },
+        {
+          "label": "denizatı",
+          "description": "fish syngnathid; upright-seated seahorse"
+        },
+        {
+          "label": "vatoz",
+          "description": "chondrichthyan benthic ray; flattened cartilaginous fish (ray/manta)"
+        },
+        {
+          "label": "arı",
+          "description": "insect hymenopteran pollinator; eusocial honey/nectar forager (bee)"
+        },
+        {
+          "label": "kelebek",
+          "description": "insect lepidopteran; diurnal winged pollinator (butterfly)"
+        },
+        {
+          "label": "karınca",
+          "description": "insect hymenopteran eusocial ground forager (ant)"
+        },
+        {
+          "label": "örümcek",
+          "description": "arachnid predatory web-building or hunting eight-legged (spider)"
+        },
+        {
+          "label": "böcek",
+          "description": "insect general term; unspecified hexapod (insect)"
+        },
+        {
+          "label": "salyangoz",
+          "description": "molluscan gastropod; slow-moving external-shelled snail"
+        }
+      ]
+    },
+    "plants_en": {
+      "title": "Plant taxa and herbs — mixed set",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "oak",
+          "description": "temperate-forest tree; long-lived deciduous or evergreen timber species"
+        },
+        {
+          "label": "pine",
+          "description": "conifer forest tree; resinous evergreen gymnosperm used for timber and resin"
+        },
+        {
+          "label": "maple",
+          "description": "temperate-forest tree; deciduous sap-producing hardwood common in urban and wild stands"
+        },
+        {
+          "label": "birch",
+          "description": "temperate-forest tree; thin-barked pioneer hardwood often in early-succession stands"
+        },
+        {
+          "label": "willow",
+          "description": "riparian shrub/tree; moisture-loving hardwood often along streams and wetlands"
+        },
+        {
+          "label": "rose",
+          "description": "ornamental shrub; woody flowering plant cultivated for cut flowers and gardens"
+        },
+        {
+          "label": "tulip",
+          "description": "bulbous ornamental; spring-flowering geophyte grown from bulbs for showy flowers"
+        },
+        {
+          "label": "daisy",
+          "description": "herbaceous ornamental; composite-flower ground-level perennial/annual in gardens"
+        },
+        {
+          "label": "orchid",
+          "description": "epiphytic or terrestrial ornamental; diverse monocot family often cultivated for complex flowers"
+        },
+        {
+          "label": "lily",
+          "description": "bulbous ornamental; large-flowered monocot geophyte grown from bulbs or rhizomes"
+        },
+        {
+          "label": "wheat",
+          "description": "cereal crop; temperate annual grain of the grass family cultivated for seed"
+        },
+        {
+          "label": "corn",
+          "description": "cereal crop; warm-season maize grass cultivated for kernels on ears"
+        },
+        {
+          "label": "rice",
+          "description": "paddy crop; semi-aquatic cereal grass cultivated in flooded fields for grain"
+        },
+        {
+          "label": "barley",
+          "description": "cereal crop; temperate annual grass grown for grain and malting"
+        },
+        {
+          "label": "oats",
+          "description": "cereal crop; cool-season forage and grain grass often used for feed and food"
+        },
+        {
+          "label": "basil",
+          "description": "culinary herb; aromatic Lamiaceae leaf herb used fresh in cooking"
+        },
+        {
+          "label": "mint",
+          "description": "culinary herb; aromatic stoloniferous Lamiaceae herb with menthol-scented leaves"
+        },
+        {
+          "label": "rosemary",
+          "description": "culinary/ornamental shrub; woody Mediterranean Lamiaceae herb with needlelike leaves"
+        },
+        {
+          "label": "thyme",
+          "description": "culinary herb; low-growing Mediterranean Lamiaceae herb with small leaves"
+        },
+        {
+          "label": "sage",
+          "description": "culinary/medicinal shrub; soft-wooded aromatic Lamiaceae herb used in cooking and remedies"
+        }
+      ]
+    },
+    "plants_tr": {
+      "title": "Turkish plant list (preserved labels)",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "meşe",
+          "description": "tree subgroup: evergreen and deciduous oaks common in temperate Anatolia"
+        },
+        {
+          "label": "çam",
+          "description": "tree subgroup: coniferous pines with resinous wood and needle leaves"
+        },
+        {
+          "label": "akçaağaç",
+          "description": "tree subgroup: sap-sugaring maples valued for sweet sap and opposite leaves"
+        },
+        {
+          "label": "huş",
+          "description": "tree subgroup: thin-barked birches with papery bark and catkins"
+        },
+        {
+          "label": "söğüt",
+          "description": "tree subgroup: riparian willows with flexible branches and lanceolate leaves"
+        },
+        {
+          "label": "gül",
+          "description": "ornamental shrub/flower: roses cultivated for petals and fragrance"
+        },
+        {
+          "label": "lale",
+          "description": "ornamental bulb: tulips with tunicate bulbs and showy tepals"
+        },
+        {
+          "label": "papatya",
+          "description": "ornamental/medicinal herb: chamomile-like composite with daisy form"
+        },
+        {
+          "label": "orkide",
+          "description": "ornamental epiphyte/terrestrial: orchids with specialized pollination structures"
+        },
+        {
+          "label": "zambak",
+          "description": "ornamental bulb/lily: true lilies or lily-like bulbs with large tepals"
+        },
+        {
+          "label": "buğday",
+          "description": "cereal crop subgroup: domesticated wheat grain for flour"
+        },
+        {
+          "label": "mısır",
+          "description": "cereal crop subgroup: maize/zea mays with large ears and kernels"
+        },
+        {
+          "label": "pirinç",
+          "description": "cereal crop subgroup: Oryza sativa paddy rice grown in flooded fields"
+        },
+        {
+          "label": "arpa",
+          "description": "cereal crop subgroup: barley used for fodder and malting"
+        },
+        {
+          "label": "yulaf",
+          "description": "cereal crop subgroup: oats used for groats and forage"
+        },
+        {
+          "label": "fesleğen",
+          "description": "culinary herb subgroup: basil with aromatic leaves used fresh"
+        },
+        {
+          "label": "nane",
+          "description": "culinary herb subgroup: mints with menthol aroma and stoloniferous growth"
+        },
+        {
+          "label": "biberiye",
+          "description": "culinary/shrub herb subgroup: rosemary evergreen with needle leaves and resinous scent"
+        },
+        {
+          "label": "kekik",
+          "description": "culinary/herbaceous shrub subgroup: thyme low-growing with small aromatic leaves"
+        },
+        {
+          "label": "adaçayı",
+          "description": "culinary/medicinal shrub subgroup: sage woody perennial with downy leaves"
+        }
+      ]
+    },
+    "living_things_en": {
+      "title": "mixed_fauna_flora_crops",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "lion",
+          "description": "terrestrial predator; large social felid of African savannas (big-cat carnivore)"
+        },
+        {
+          "label": "wolf",
+          "description": "terrestrial predator; social canid of temperate forests and tundra (canid carnivore)"
+        },
+        {
+          "label": "eagle",
+          "description": "avian raptor; diurnal predatory bird of open landscapes and cliffs (diurnal raptor)"
+        },
+        {
+          "label": "owl",
+          "description": "avian raptor; nocturnal predatory bird of forests and grasslands (nocturnal raptor)"
+        },
+        {
+          "label": "shark",
+          "description": "marine predator; cartilaginous predatory fish of coastal and pelagic zones (cartilaginous fish)"
+        },
+        {
+          "label": "salmon",
+          "description": "anadromous fish; migratory temperate bony fish moving between freshwater and sea (anadromous bony fish)"
+        },
+        {
+          "label": "bee",
+          "description": "insect pollinator; hymenopteran that visits flowers, often social (flower pollinator insect)"
+        },
+        {
+          "label": "butterfly",
+          "description": "insect pollinator; diurnal lepidopteran that feeds on nectar (diurnal pollinating insect)"
+        },
+        {
+          "label": "horse",
+          "description": "herbivorous ungulate; large grazing domesticated mammal of grassland habitats (domesticated grazer)"
+        },
+        {
+          "label": "octopus",
+          "description": "marine mollusc; benthic cephalopod with eight arms and high behavioral complexity (cephalopod mollusc)"
+        },
+        {
+          "label": "parrot",
+          "description": "avian companion; social tropical psittaciform bird with strong vocal mimicry (psittaciform bird)"
+        },
+        {
+          "label": "snail",
+          "description": "terrestrial mollusc; small gastropod with a coiled shell in damp habitats (land gastropod)"
+        },
+        {
+          "label": "oak",
+          "description": "temperate broadleaf tree; long-lived deciduous producing acorns (deciduous hardwood)"
+        },
+        {
+          "label": "pine",
+          "description": "coniferous tree; evergreen gymnosperm with needlelike leaves and cones (evergreen conifer)"
+        },
+        {
+          "label": "rose",
+          "description": "ornamental shrub; woody flowering plant cultivated for scented blooms (cultivated ornamental shrub)"
+        },
+        {
+          "label": "tulip",
+          "description": "spring-flowering bulb; geophyte with showy cup-shaped tepals (ornamental bulbous plant)"
+        },
+        {
+          "label": "wheat",
+          "description": "cereal crop; temperate annual grass domesticated for grain (domesticated cereal grass)"
+        },
+        {
+          "label": "rice",
+          "description": "cereal crop; semi-aquatic annual grass cultivated for staple grain (semi-aquatic cereal grass)"
+        },
+        {
+          "label": "basil",
+          "description": "culinary herb; aromatic annual or tender perennial used in cooking (culinary aromatic herb)"
+        },
+        {
+          "label": "mint",
+          "description": "culinary herb; aromatic creeping perennial in the Lamiaceae used for flavoring (culinary aromatic herb, creeping)"
+        },
+        {
+          "label": "willow",
+          "description": "riparian tree; moisture-loving deciduous with flexible stems (moisture-adapted deciduous tree)"
+        },
+        {
+          "label": "orchid",
+          "description": "specialized flowering plant; diverse monocot often epiphytic with specialized pollination (monocot orchid)"
+        },
+        {
+          "label": "barley",
+          "description": "cereal crop; temperate annual grass used for malting, brewing, and feed (domesticated cereal grass)"
+        },
+        {
+          "label": "sage",
+          "description": "culinary and medicinal herb; woody perennial in Mediterranean climates used for flavor and remedies (culinary/medicinal aromatic herb)"
+        }
+      ]
+    },
+    "living_things_multilingual": {
+      "title": "Multilingual fauna and flora tokens",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "lion",
+          "description": "Felid large carnivore; African/Asian savanna apex predator"
+        },
+        {
+          "label": "kaplan",
+          "description": "Turkic word for tiger; felid large carnivore (tiger sense)"
+        },
+        {
+          "label": "águila",
+          "description": "Iberian raptor; large diurnal bird of prey (Spanish)"
+        },
+        {
+          "label": "Eule",
+          "description": "Nocturnal raptor-like bird; owl (German)"
+        },
+        {
+          "label": "requin",
+          "description": "Cartilaginous marine predator; shark (French)"
+        },
+        {
+          "label": "somon",
+          "description": "Freshwater/migratory fish; salmon (Turkish/romanization)"
+        },
+        {
+          "label": "abeja",
+          "description": "Insect pollinator; bee (Spanish)"
+        },
+        {
+          "label": "kelebek",
+          "description": "Lepidopteran pollinator/nectar feeder; butterfly (Turkish)"
+        },
+        {
+          "label": "horse",
+          "description": "Equid domestic ungulate; riding and draft animal"
+        },
+        {
+          "label": "ahtapot",
+          "description": "Cephalopod marine invertebrate; octopus (Turkish)"
+        },
+        {
+          "label": "perroquet",
+          "description": "Tropical parrot; psittaciform bird, vocal mimic (French)"
+        },
+        {
+          "label": "Schnecke",
+          "description": "Gastropod small invertebrate; snail (German)"
+        },
+        {
+          "label": "oak",
+          "description": "Deciduous hardwood tree; Quercus genus, temperate forests"
+        },
+        {
+          "label": "çam",
+          "description": "Coniferous tree; pine (Turkish)"
+        },
+        {
+          "label": "rosa",
+          "description": "Ornamental flowering shrub; rose (Spanish/Italian/Latin)"
+        },
+        {
+          "label": "Tulpe",
+          "description": "Bulbous ornamental flower; tulip (German)"
+        },
+        {
+          "label": "blé",
+          "description": "Cereal grass crop; wheat (French)"
+        },
+        {
+          "label": "pirinç",
+          "description": "Staple cereal crop; rice (Turkish)"
+        },
+        {
+          "label": "albahaca",
+          "description": "Culinary herb; basil (Spanish)"
+        },
+        {
+          "label": "nane",
+          "description": "Culinary/medicinal herb; mint (Turkish)"
+        },
+        {
+          "label": "willow",
+          "description": "Riparian deciduous tree; Salix genus, flexible stems"
+        },
+        {
+          "label": "orkide",
+          "description": "Ornamental epiphytic/terrestrial flower; orchid (Turkish)"
+        },
+        {
+          "label": "Gerste",
+          "description": "Cereal crop; barley (German)"
+        },
+        {
+          "label": "sauge",
+          "description": "Culinary/medicinal herb; sage (French/German)"
+        }
+      ]
+    },
+    "public_figures_international_en": {
+      "title": "Notable historical figures (mixed domains)",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "Albert Einstein",
+          "description": "scientist — theoretical physicist; landmark work in relativity and theoretical models of space-time"
+        },
+        {
+          "label": "Marie Curie",
+          "description": "scientist — experimental physicist and chemist; pioneer in radioactivity research and laboratory practice"
+        },
+        {
+          "label": "Charles Darwin",
+          "description": "scientist — naturalist and evolutionary theorist; work on natural selection and biological diversity"
+        },
+        {
+          "label": "Isaac Newton",
+          "description": "scientist — mathematician and physicist; foundational work in classical mechanics and calculus methods"
+        },
+        {
+          "label": "Galileo Galilei",
+          "description": "scientist — observational astronomer and experimentalist; role in telescopic astronomy and scientific method debates"
+        },
+        {
+          "label": "Ada Lovelace",
+          "description": "computing pioneers — early algorithm developer and conceptualizer of mechanical computation"
+        },
+        {
+          "label": "Nelson Mandela",
+          "description": "political leaders — anti-apartheid activist and statesman; emblematic role in transition to majority rule"
+        },
+        {
+          "label": "Mahatma Gandhi",
+          "description": "political leaders — nonviolent resistance strategist and independence leader"
+        },
+        {
+          "label": "Winston Churchill",
+          "description": "political leaders — wartime prime minister and rhetorician; leadership in 20th‑century conflict"
+        },
+        {
+          "label": "Angela Merkel",
+          "description": "political leaders — contemporary statesperson and policy manager; long-term democratic governance"
+        },
+        {
+          "label": "Mustafa Kemal Atatürk",
+          "description": "political leaders — revolutionary founder and modernizing reformer of a nation-state"
+        },
+        {
+          "label": "George Washington",
+          "description": "political leaders — revolutionary commander and inaugural national executive; state formation role"
+        },
+        {
+          "label": "William Shakespeare",
+          "description": "literary figures — playwright and poet; influential dramatic authorship and language shaping"
+        },
+        {
+          "label": "Frida Kahlo",
+          "description": "visual artists — painter focused on self-portraiture and personal identity themes"
+        },
+        {
+          "label": "Pablo Picasso",
+          "description": "visual artists — modernist painter and sculptor; founder of stylistic innovation and multiple periods"
+        },
+        {
+          "label": "Wolfgang Amadeus Mozart",
+          "description": "musical composers — classical composer and performer; mastery of symphonic and operatic forms"
+        },
+        {
+          "label": "Leo Tolstoy",
+          "description": "literary figures — realist novelist and moralist; long-form fiction addressing society and ethics"
+        },
+        {
+          "label": "Virginia Woolf",
+          "description": "literary figures — modernist novelist and essayist; narrative experimentation and feminist critique"
+        },
+        {
+          "label": "Serena Williams",
+          "description": "athletes — professional tennis player; elite Grand Slam competitor and athletic longevity"
+        },
+        {
+          "label": "Lionel Messi",
+          "description": "athletes — professional footballer; elite goal-scoring playmaker and club/national success"
+        },
+        {
+          "label": "Muhammad Ali",
+          "description": "athletes — professional boxer and cultural figure; style and activism within heavyweight boxing"
+        },
+        {
+          "label": "Usain Bolt",
+          "description": "athletes — sprinter and fastest competitive short-distance record holder"
+        },
+        {
+          "label": "Simone Biles",
+          "description": "athletes — artistic gymnast and technical difficulty innovator"
+        },
+        {
+          "label": "Pelé",
+          "description": "athletes — professional footballer; early global football icon and prolific scorer"
+        }
+      ]
+    },
+    "public_figures_us_en": {
+      "title": "Notable American figures (diverse fields)",
+      "relationship_mode": "balanced",
+      "terms": [
+        {
+          "label": "Abraham Lincoln",
+          "description": "political leader; U.S. president who led national union and civil-war governance"
+        },
+        {
+          "label": "Franklin D. Roosevelt",
+          "description": "political leader; U.S. president who led expansive federal programs and wartime coalition"
+        },
+        {
+          "label": "John F. Kennedy",
+          "description": "political leader; U.S. president associated with Cold War-era policy and public rhetoric"
+        },
+        {
+          "label": "Eleanor Roosevelt",
+          "description": "social policy advocate; first lady and international human-rights diplomat"
+        },
+        {
+          "label": "Ruth Bader Ginsburg",
+          "description": "judicial actor; U.S. Supreme Court justice focused on gender-equality jurisprudence"
+        },
+        {
+          "label": "Benjamin Franklin",
+          "description": "enlightenment polymath; scientist, inventor, and founding political actor"
+        },
+        {
+          "label": "Thomas Edison",
+          "description": "industrial inventor; commercial innovator in electric light and recorded sound technologies"
+        },
+        {
+          "label": "Grace Hopper",
+          "description": "computing pioneer; naval officer and early compiler/language developer"
+        },
+        {
+          "label": "Katherine Johnson",
+          "description": "aerospace mathematician; orbital mechanics calculator for crewed spaceflights"
+        },
+        {
+          "label": "George Washington Carver",
+          "description": "agricultural scientist; crop-rotation and plant-breeding innovator for sustainable farming"
+        },
+        {
+          "label": "Maya Angelou",
+          "description": "literary artist; poet and memoirist addressing identity and resilience"
+        },
+        {
+          "label": "Ernest Hemingway",
+          "description": "literary artist; novelist known for concise prose and themes of stoicism"
+        },
+        {
+          "label": "Georgia O'Keeffe",
+          "description": "visual artist; painter noted for modernist depictions of landscapes and forms"
+        },
+        {
+          "label": "Louis Armstrong",
+          "description": "musical innovator; jazz trumpeter and improviser shaping American music"
+        },
+        {
+          "label": "Aretha Franklin",
+          "description": "vocal artist; soul singer and civil-rights cultural figure"
+        },
+        {
+          "label": "Jackie Robinson",
+          "description": "sports barrier-breaker; baseball player who desegregated Major League Baseball"
+        },
+        {
+          "label": "Billie Jean King",
+          "description": "sports activist; tennis champion advocating gender equality in sport"
+        },
+        {
+          "label": "Michael Jordan",
+          "description": "sports icon; basketball player exemplifying commercial sports stardom"
+        },
+        {
+          "label": "Jesse Owens",
+          "description": "sports competitor; track-and-field athlete notable for Olympic performance against racial ideology"
+        },
+        {
+          "label": "Katie Ledecky",
+          "description": "sports athlete; competitive swimmer dominant in distance freestyle events"
+        }
+      ]
+    },
+    "public_figures_tr": {
+      "title": "Turkish notable figures (diverse fields)",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "Mustafa Kemal Atatürk",
+          "description": "national founder/political reformer; founder of the Republic of Turkey and modernizing secular reforms"
+        },
+        {
+          "label": "İsmet İnönü",
+          "description": "political leader/state manager; second Turkish president, wartime/diplomatic continuity after founding era"
+        },
+        {
+          "label": "Turgut Özal",
+          "description": "economic reformer/president-prime minister; market-oriented liberalization and infrastructure emphasis"
+        },
+        {
+          "label": "Bülent Ecevit",
+          "description": "social-democratic statesman/prime minister; labor-oriented policies and cultural-political populism"
+        },
+        {
+          "label": "Halide Edib Adıvar",
+          "description": "literary activist/nationalist intellectual; novelist and female public intellectual in early republican and wartime politics"
+        },
+        {
+          "label": "Cahit Arf",
+          "description": "mathematical researcher/algebraist; mathematician known for contributions in algebra and invariant named after him"
+        },
+        {
+          "label": "Aziz Sancar",
+          "description": "biomedical scientist/molecular biologist; Nobel-winning DNA repair researcher and molecular biochemistry"
+        },
+        {
+          "label": "Gazi Yaşargil",
+          "description": "neurosurgeon/clinical innovator; microsurgery pioneer and surgical technique developer"
+        },
+        {
+          "label": "Fuat Sezgin",
+          "description": "history of science scholar/textual historian; researcher of classical Islamic scientific manuscripts and transmission"
+        },
+        {
+          "label": "Canan Dağdeviren",
+          "description": "materials scientist/med-tech inventor; engineer developing bio-integrated sensors and wearable energy devices"
+        },
+        {
+          "label": "Yaşar Kemal",
+          "description": "novelist/folk-influenced literary voice; epic rural social realism and oral-narrative rooted fiction"
+        },
+        {
+          "label": "Orhan Pamuk",
+          "description": "novelist/international literary modernist; postmodern and Istanbul-focused narratives with global recognition"
+        },
+        {
+          "label": "Nâzım Hikmet",
+          "description": "poet/leftist modernist; politically engaged lyric and epic poetry shaped by socialist themes"
+        },
+        {
+          "label": "Zeki Müren",
+          "description": "performer/traditional-modern singer; influential classical and popular music performer and stage personality"
+        },
+        {
+          "label": "Barış Manço",
+          "description": "musician/pop-culture bridge; rock/folk musician and TV presenter integrating Anatolian themes into popular music"
+        },
+        {
+          "label": "Naim Süleymanoğlu",
+          "description": "athlete/weightlifting champion; Olympic gold medalist and international sports icon from weightlifting"
+        },
+        {
+          "label": "Hidayet Türkoğlu",
+          "description": "athlete/basketball professional; NBA player and later sports administrator representing Turkish basketball internationally"
+        },
+        {
+          "label": "Mete Gazoz",
+          "description": "athlete/archery Olympicist; modern Olympic archer and medalist in recurve archery"
+        },
+        {
+          "label": "Busenaz Sürmeneli",
+          "description": "athlete/boxing Olympicist; Olympic boxing gold medalist in women's welterweight division"
+        },
+        {
+          "label": "Kenan Sofuoğlu",
+          "description": "athlete/motorcycle racing champion; multiple-time world champion in Supersport motorcycle racing"
+        }
+      ]
+    },
+    "public_figures_us_tr_mixed": {
+      "title": "Notable historical figures across politics, science, arts, and sports",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "Abraham Lincoln",
+          "description": "political leader — U.S. president known for union preservation and abolitionist executive leadership"
+        },
+        {
+          "label": "Franklin D. Roosevelt",
+          "description": "political leader — U.S. president associated with large-scale social and economic policy (New Deal) and wartime leadership"
+        },
+        {
+          "label": "Ruth Bader Ginsburg",
+          "description": "judicial leader — U.S. Supreme Court justice specializing in gender-equality jurisprudence"
+        },
+        {
+          "label": "Mustafa Kemal Atatürk",
+          "description": "state founder — Turkish republican founder and modernizing secular reformer"
+        },
+        {
+          "label": "İsmet İnönü",
+          "description": "political leader — Turkish statesman and wartime/early-republic prime minister and president"
+        },
+        {
+          "label": "Bülent Ecevit",
+          "description": "political leader — Turkish prime minister noted for social-democratic policy and cultural influence"
+        },
+        {
+          "label": "Grace Hopper",
+          "description": "computer scientist — U.S. Navy rear admiral and pioneer in programming languages and compilers"
+        },
+        {
+          "label": "Katherine Johnson",
+          "description": "mathematician — African American NASA mathematician critical to orbital calculations and mission trajectories"
+        },
+        {
+          "label": "George Washington Carver",
+          "description": "agricultural scientist — U.S. botanist and inventor focused on crop rotation and sustainable agriculture"
+        },
+        {
+          "label": "Cahit Arf",
+          "description": "mathematician — Turkish mathematician known for algebraic contributions and the Arf invariant"
+        },
+        {
+          "label": "Aziz Sancar",
+          "description": "biochemist — Turkish-American molecular biologist and Nobel laureate in DNA repair mechanisms"
+        },
+        {
+          "label": "Canan Dağdeviren",
+          "description": "materials scientist — Turkish engineer developing bio-integrated piezoelectric devices and wearable sensors"
+        },
+        {
+          "label": "Maya Angelou",
+          "description": "literary artist — U.S. poet and memoirist focused on identity, resilience, and oral performance"
+        },
+        {
+          "label": "Georgia O'Keeffe",
+          "description": "visual artist — U.S. modernist painter known for large-scale florals and Southwestern landscapes"
+        },
+        {
+          "label": "Louis Armstrong",
+          "description": "musician — U.S. jazz trumpeter and vocalist influential in improvisation and popularizing jazz"
+        },
+        {
+          "label": "Yaşar Kemal",
+          "description": "writer — Turkish novelist and storyteller known for rural narratives and social realism"
+        },
+        {
+          "label": "Nâzım Hikmet",
+          "description": "poet — Turkish poet noted for lyrical modernist verse and political engagement"
+        },
+        {
+          "label": "Barış Manço",
+          "description": "musician — Turkish singer-songwriter blending rock, folk, and children's media"
+        },
+        {
+          "label": "Jackie Robinson",
+          "description": "athlete — U.S. baseball player who broke Major League Baseball racial segregation"
+        },
+        {
+          "label": "Billie Jean King",
+          "description": "athlete — U.S. tennis champion and advocate for gender equality in sports"
+        },
+        {
+          "label": "Michael Jordan",
+          "description": "athlete — U.S. basketball player emblematic of global sports marketing and competitive excellence"
+        },
+        {
+          "label": "Naim Süleymanoğlu",
+          "description": "athlete — Turkish weightlifter famed for world records and Olympic golds at light weights"
+        },
+        {
+          "label": "Mete Gazoz",
+          "description": "athlete — Turkish archer and Olympic medalist specializing in recurve archery"
+        },
+        {
+          "label": "Busenaz Sürmeneli",
+          "description": "athlete — Turkish boxer and Olympic gold medalist in women's middleweight boxing"
+        }
+      ]
+    },
+    "historic_events_global_en": {
+      "title": "Key historical turning points (political, technological, scientific)",
+      "relationship_mode": "balanced",
+      "terms": [
+        {
+          "label": "Assassination of Archduke Franz Ferdinand",
+          "description": "political event; catalyst for World War I through diplomatic crisis and mobilization"
+        },
+        {
+          "label": "Battle of the Somme",
+          "description": "military engagement; large-scale trench warfare battle illustrating industrialized combat"
+        },
+        {
+          "label": "Armistice of 1918",
+          "description": "political agreement; cessation of World War I hostilities leading to postwar settlements"
+        },
+        {
+          "label": "Invasion of Poland",
+          "description": "military-political action; German and Soviet invasion initiating World War II in Europe"
+        },
+        {
+          "label": "Battle of Stalingrad",
+          "description": "military engagement; decisive Eastern Front battle marking strategic turning point in WWII"
+        },
+        {
+          "label": "D-Day landings",
+          "description": "military operation; Allied amphibious invasion establishing Western front in WWII"
+        },
+        {
+          "label": "American Revolution",
+          "description": "political revolution; colonial independence movement establishing a republic"
+        },
+        {
+          "label": "French Revolution",
+          "description": "political-social upheaval; republican and anti-monarchical transformations in France"
+        },
+        {
+          "label": "Haitian Revolution",
+          "description": "anti-colonial slave-led revolution; successful overthrow of slavery and colonial rule"
+        },
+        {
+          "label": "Russian Revolution",
+          "description": "political revolution; Bolshevik seizure leading to Soviet state formation"
+        },
+        {
+          "label": "Chinese Revolution",
+          "description": "political-military revolution; Communist consolidation and founding of the PRC"
+        },
+        {
+          "label": "Iranian Revolution",
+          "description": "political-religious revolution; overthrow of monarchy and establishment of Islamic Republic"
+        },
+        {
+          "label": "Indian Independence",
+          "description": "anti-colonial political movement; nonviolent mass mobilization achieving sovereignty from Britain"
+        },
+        {
+          "label": "March on Washington",
+          "description": "civil rights demonstration; mass protest for racial equality and economic justice in the U.S."
+        },
+        {
+          "label": "Civil Rights Act of 1964",
+          "description": "legislative reform; federal law prohibiting discrimination and enforcing civil rights protections"
+        },
+        {
+          "label": "End of apartheid",
+          "description": "political transition; dismantling of racial-segregation governance in South Africa leading to majority rule"
+        },
+        {
+          "label": "Ghanaian Independence",
+          "description": "anti-colonial national independence; first Sub-Saharan African colony to achieve sovereignty in the 20th century"
+        },
+        {
+          "label": "Women's suffrage in New Zealand",
+          "description": "political-rights reform; first national enfranchisement of women in modern era"
+        },
+        {
+          "label": "Gutenberg printing press",
+          "description": "communication technology; mechanized movable-type printing enabling mass dissemination of texts"
+        },
+        {
+          "label": "Darwin publishes On the Origin of Species",
+          "description": "scientific publication; foundational work establishing natural selection theory in biology"
+        },
+        {
+          "label": "First powered flight",
+          "description": "transportation technology; initial sustained powered heavier-than-air flight breakthrough"
+        },
+        {
+          "label": "Discovery of penicillin",
+          "description": "medical breakthrough; first broadly effective antibiotic transforming infection treatment"
+        },
+        {
+          "label": "Apollo 11 Moon landing",
+          "description": "space exploration mission; first crewed lunar landing and return demonstrating human spaceflight capability"
+        },
+        {
+          "label": "Birth of the World Wide Web",
+          "description": "communication protocol innovation; creation of web architecture enabling global hyperlinked information access"
+        }
+      ]
+    },
+    "historic_events_tr": {
+      "title": "Modern Turkish historical turning points (Ottoman → Republic)",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "Osmanlı Beyliği'nin kuruluşu",
+          "description": "dynastic foundation; emergence of a frontier principality in northwestern Anatolia"
+        },
+        {
+          "label": "İstanbul'un fethi",
+          "description": "military-religious conquest; capture of Constantinople by an expanding Anatolian empire"
+        },
+        {
+          "label": "Mohaç Meydan Muharebesi",
+          "description": "military-defeat event; decisive battle causing Ottoman dominance in Central Europe"
+        },
+        {
+          "label": "Lale Devri",
+          "description": "court-cultural period; elite-led phase of Ottoman cultural openness and consumption"
+        },
+        {
+          "label": "Tanzimat Fermanı",
+          "description": "state-reform decree; imperial legal-administrative modernization proclamation"
+        },
+        {
+          "label": "Samsun'a çıkış",
+          "description": "nationalist mobilization; start of organized Turkish national movement landing operation"
+        },
+        {
+          "label": "Erzurum Kongresi",
+          "description": "nationalist assembly; regional congress consolidating independence objectives"
+        },
+        {
+          "label": "Sivas Kongresi",
+          "description": "nationalist assembly; broader congress unifying Anatolian resistance leadership"
+        },
+        {
+          "label": "Sakarya Meydan Muharebesi",
+          "description": "military-turning-point; defensive battle securing survival of nationalist forces"
+        },
+        {
+          "label": "Cumhuriyet'in ilanı",
+          "description": "political-regime change; proclamation establishing a republican state form"
+        },
+        {
+          "label": "Harf Devrimi",
+          "description": "cultural-language reform; state-led script change from Arabic to Latin alphabet"
+        },
+        {
+          "label": "Medeni Kanun'un kabulü",
+          "description": "legal-system reform; adoption of a civil code restructuring family and property law"
+        },
+        {
+          "label": "Kadınlara seçme ve seçilme hakkı",
+          "description": "political-rights reform; enfranchisement granting women electoral participation"
+        },
+        {
+          "label": "Üniversite Reformu",
+          "description": "educational-institution reform; reorganization of higher education and secular curricula"
+        },
+        {
+          "label": "Çok partili hayata geçiş",
+          "description": "political-system transition; shift from single-party rule toward multiparty competition"
+        },
+        {
+          "label": "1960 askerî darbesi",
+          "description": "military-intervention event; armed overthrow of elected government"
+        },
+        {
+          "label": "1974 Kıbrıs Harekâtı",
+          "description": "military-foreign operation; intervention on Cyprus with geopolitical consequences"
+        },
+        {
+          "label": "1980 askerî darbesi",
+          "description": "military-intervention event; nationwide coup restructuring political institutions"
+        },
+        {
+          "label": "1999 Marmara depremi",
+          "description": "natural-disaster event; major earthquake causing urban destruction and policy change"
+        },
+        {
+          "label": "15 Temmuz darbe girişimi",
+          "description": "military-coup attempt; failed armed attempt against the civilian state"
+        }
+      ]
+    },
+    "ambiguous_animals_en": {
+      "title": "animal species list — mixed taxa",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "bat",
+          "description": "mammal; flying nocturnal insectivore/omnivore"
+        },
+        {
+          "label": "mole",
+          "description": "mammal; subterranean insectivore with digging forelimbs"
+        },
+        {
+          "label": "seal",
+          "description": "marine mammal; pinniped with flippers adapted for swimming"
+        },
+        {
+          "label": "jaguar",
+          "description": "mammal; large Neotropical felid, ambush predator of terrestrial habitats"
+        },
+        {
+          "label": "crane",
+          "description": "bird; long-legged wading bird found in wetlands"
+        },
+        {
+          "label": "turkey",
+          "description": "bird; large ground-dwelling galliform, often semi-domesticated"
+        },
+        {
+          "label": "swift",
+          "description": "bird; aerial insectivore with long wings, spends much time airborne"
+        },
+        {
+          "label": "kiwi",
+          "description": "bird; flightless, nocturnal ground-dwelling endemic of New Zealand"
+        },
+        {
+          "label": "bass",
+          "description": "fish; freshwater or marine ray-finned fish used in angling and cuisine"
+        },
+        {
+          "label": "ray",
+          "description": "fish; cartilaginous batoid with flattened body and ventral gill slits"
+        },
+        {
+          "label": "sole",
+          "description": "fish; flatfish (demersal) with both eyes on one side, marine"
+        },
+        {
+          "label": "tang",
+          "description": "fish; marine surgeonfish (reef-associated, herbivorous/omnivorous)"
+        },
+        {
+          "label": "python",
+          "description": "reptile; large constricting snake (boid) often ambush predator"
+        },
+        {
+          "label": "cobra",
+          "description": "reptile; venomous elapid snake with hood display"
+        },
+        {
+          "label": "gecko",
+          "description": "reptile; small to medium lizard, often nocturnal with adhesive toe pads"
+        },
+        {
+          "label": "monitor",
+          "description": "reptile; large varanid lizard, active terrestrial predator/scavenger"
+        }
+      ]
+    },
+    "small_animals_en": {
+      "title": "predator-and-migratory-fish-set",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "lion",
+          "description": "terrestrial apex-carnivore; social pride-based hunter"
+        },
+        {
+          "label": "tiger",
+          "description": "terrestrial apex-carnivore; solitary ambush predator"
+        },
+        {
+          "label": "eagle",
+          "description": "avian diurnal raptor; high-altitude visual hunter"
+        },
+        {
+          "label": "owl",
+          "description": "avian nocturnal raptor; low-light auditory-visual hunter"
+        },
+        {
+          "label": "shark",
+          "description": "marine cartilaginous apex-piscivore; active swimmers"
+        },
+        {
+          "label": "salmon",
+          "description": "anadromous teleost; upstream migratory spawner"
+        }
+      ]
+    },
+    "nonsense_flat": {
+      "title": "Invented lexicon cluster",
+      "relationship_mode": "balanced",
+      "terms": [
+        {
+          "label": "zorfel",
+          "description": "unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "plimnax",
+          "description": "unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "qavito",
+          "description": "unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "brundek",
+          "description": "unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "wexali",
+          "description": "unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "tromfip",
+          "description": "unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "yuldra",
+          "description": "unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "kespong",
+          "description": "unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "navrix",
+          "description": "unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "jophal",
+          "description": "unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "curnez",
+          "description": "unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "vaskim",
+          "description": "unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "drelpo",
+          "description": "unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "huxari",
+          "description": "unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "bemqot",
+          "description": "unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "sivlup",
+          "description": "unknown or coined term; meaning not established by this list"
+        }
+      ]
+    },
+    "animals_with_nonsense": {
+      "title": "animal-and-mythic-fauna-mix",
+      "relationship_mode": "balanced",
+      "terms": [
+        {
+          "label": "lion",
+          "description": "terrestrial apex predator; social, large Felidae"
+        },
+        {
+          "label": "tiger",
+          "description": "terrestrial apex predator; solitary, striped Felidae"
+        },
+        {
+          "label": "wolf",
+          "description": "canid pack predator; social, cursorial hunter"
+        },
+        {
+          "label": "bear",
+          "description": "omnivorous large carnivore; plant-and-animal diet, seasonal behaviour"
+        },
+        {
+          "label": "eagle",
+          "description": "raptor bird of prey; diurnal, keen-sighted hunter"
+        },
+        {
+          "label": "owl",
+          "description": "nocturnal raptor bird; silent flight, night predator"
+        },
+        {
+          "label": "sparrow",
+          "description": "small passerine bird; social seed/insect forager, urban-associated"
+        },
+        {
+          "label": "parrot",
+          "description": "tropical passerine bird; strong beak, vocal mimicry"
+        },
+        {
+          "label": "shark",
+          "description": "marine cartilaginous predator; pelagic/reef hunter, tooth-based feeding"
+        },
+        {
+          "label": "salmon",
+          "description": "anadromous teleost fish; freshwater–marine migratory life cycle"
+        },
+        {
+          "label": "octopus",
+          "description": "benthic cephalopod mollusc; flexible-bodied, problem-solving invertebrate"
+        },
+        {
+          "label": "stingray",
+          "description": "benthic cartilaginous fish; flattened body, venomous tail spine"
+        },
+        {
+          "label": "zorfel",
+          "description": "unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "plimnax",
+          "description": "unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "qavito",
+          "description": "unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "brundek",
+          "description": "unknown or coined term; meaning not established by this list"
+        }
+      ]
+    }
+  }
+}

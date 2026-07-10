@@ -28,6 +28,7 @@
   </script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+  <script defer src="{% static 'maps/label-layout.js' %}"></script>
   <script defer src="{% static 'maps/graph.js' %}"></script>
   <style>
     @import url('https://api.fontshare.com/v2/css?f[]=switzer@300,400,500,600,700&f[]=gambetta@400,401,500,501,600,601&display=swap');
@@ -77,6 +78,13 @@
       stroke: rgba(255, 255, 255, .88);
       stroke-width: 5px;
       stroke-linejoin: round;
+    }
+    .graph-label-leader {
+      stroke: var(--text-secondary);
+      stroke-width: .5px;
+      stroke-dasharray: 2 2;
+      opacity: .4;
+      pointer-events: none;
     }
     .lucide { width: 1.05rem; height: 1.05rem; stroke-width: 1.9; }
     .profile-menu summary { list-style: none; }

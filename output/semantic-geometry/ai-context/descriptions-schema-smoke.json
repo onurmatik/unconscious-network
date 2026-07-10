@@ -1,0 +1,91 @@
+{
+  "generated_at": "2026-07-10T08:05:20.895929+00:00",
+  "datasets": {
+    "plants_en": {
+      "title": "plants — trees, flowers, cereals, herbs",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "oak",
+          "description": "woody tree (temperate broadleaf, durable timber)"
+        },
+        {
+          "label": "pine",
+          "description": "coniferous tree (evergreen resinous timber)"
+        },
+        {
+          "label": "maple",
+          "description": "woody tree (temperate broadleaf, sap-producing)"
+        },
+        {
+          "label": "birch",
+          "description": "woody tree (temperate broadleaf, papery bark)"
+        },
+        {
+          "label": "willow",
+          "description": "woody tree (riparian broadleaf, flexible branches)"
+        },
+        {
+          "label": "rose",
+          "description": "ornamental shrub (cultivated flowering, cut-flower trade)"
+        },
+        {
+          "label": "tulip",
+          "description": "ornamental bulb (spring-flowering, bulb-cultivation)"
+        },
+        {
+          "label": "daisy",
+          "description": "ornamental herbaceous (composite-family meadow flower)"
+        },
+        {
+          "label": "orchid",
+          "description": "ornamental epiphyte/terrestrial (diverse specialized flowers)"
+        },
+        {
+          "label": "lily",
+          "description": "ornamental bulb/tuber (large showy flowers, fragrance)"
+        },
+        {
+          "label": "wheat",
+          "description": "cereal grass (temperate staple crop, grain for flour)"
+        },
+        {
+          "label": "corn",
+          "description": "cereal grass (maize; warm-season staple, large cobs)"
+        },
+        {
+          "label": "rice",
+          "description": "cereal grass (paddy-grown staple, wetland cultivation)"
+        },
+        {
+          "label": "barley",
+          "description": "cereal grass (cool-season grain, brewing/feed use)"
+        },
+        {
+          "label": "oats",
+          "description": "cereal grass (cool-season forage and grain, rolled oats)"
+        },
+        {
+          "label": "basil",
+          "description": "culinary herb (Lamiaceae leaf herb, Mediterranean cuisine)"
+        },
+        {
+          "label": "mint",
+          "description": "culinary herb (Lamiaceae aromatic leaf herb, spreading habit)"
+        },
+        {
+          "label": "rosemary",
+          "description": "culinary/ornamental shrub (woody Lamiaceae, resinous aroma)"
+        },
+        {
+          "label": "thyme",
+          "description": "culinary herb (Lamiaceae low woody herb, Mediterranean)"
+        },
+        {
+          "label": "sage",
+          "description": "culinary/medicinal shrub (woody Lamiaceae, antiseptic aroma)"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,17 @@
+dataset,term_count,before_label_pair_count,before_label_overlap_area,before_foreign_node_count,before_boundary_violation_count,before_displaced_label_count,after_label_pair_count,after_label_overlap_area,after_foreign_node_count,after_boundary_violation_count,after_displaced_label_count
+ambiguous_animals_en,16,5,1168.5420477301486,8,0,0,0,0.0,0,0,9
+animals_en,24,6,1398.1239571916012,14,0,0,0,0.0,0,0,14
+animals_tr,24,6,488.5639937636643,9,0,0,0,0.0,0,0,11
+animals_with_nonsense,16,2,164.3702120902529,5,0,0,0,0.0,0,0,7
+historic_events_global_en,24,16,14453.769647644353,29,0,0,0,0.0,0,0,21
+historic_events_tr,20,16,8882.430102068129,21,0,0,0,0.0,0,0,16
+living_things_en,24,8,1164.0413049806582,12,0,0,0,0.0,0,0,11
+living_things_multilingual,24,5,926.1482854171916,9,0,0,0,0.0,0,0,12
+nonsense_flat,16,3,1106.7526381430584,3,0,0,0,0.0,0,0,5
+plants_en,20,18,4818.493045262977,23,0,0,0,0.0,0,0,18
+plants_tr,20,9,2241.003693916393,12,0,0,0,0.0,0,0,12
+public_figures_international_en,24,15,11688.219481563348,27,0,0,0,0.0,0,0,20
+public_figures_tr,20,8,3387.211214178513,10,0,0,0,0.0,0,0,13
+public_figures_us_en,20,10,6212.298743484309,13,0,0,0,0.0,0,0,14
+public_figures_us_tr_mixed,24,23,11645.293221102347,28,0,0,0,0.0,0,0,19
+small_animals_en,6,1,361.12043558090147,2,0,0,0,0.0,0,0,3

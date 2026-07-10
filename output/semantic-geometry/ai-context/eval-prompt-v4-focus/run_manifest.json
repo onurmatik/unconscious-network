@@ -1,0 +1,84 @@
+{
+  "generated_at": "2026-07-10T07:34:17.177689+00:00",
+  "profile": "core",
+  "providers": [
+    "openai"
+  ],
+  "geometry_methods": [
+    "centered_angular"
+  ],
+  "cluster_thresholds": [
+    0.1
+  ],
+  "feature_study": false,
+  "ai_context_file": "output/semantic-geometry/ai-context/descriptions-prompt-v4-focus.json",
+  "dataset_count": 3,
+  "datasets": [
+    {
+      "name": "living_things_multilingual",
+      "family": "living_things",
+      "language": "mixed",
+      "size": 24,
+      "input_modes": [
+        "ai_contextual"
+      ],
+      "expected_structure": true,
+      "notes": "English, Turkish, Spanish, German, and French labels mixed in one map."
+    },
+    {
+      "name": "public_figures_us_tr_mixed",
+      "family": "public_figures",
+      "language": "mixed",
+      "size": 24,
+      "input_modes": [
+        "ai_contextual"
+      ],
+      "expected_structure": true,
+      "notes": "Domain should dominate country and language."
+    },
+    {
+      "name": "nonsense_flat",
+      "family": "nonsense",
+      "language": "synthetic",
+      "size": 16,
+      "input_modes": [
+        "ai_contextual"
+      ],
+      "expected_structure": false,
+      "notes": "Invented tokens should not produce a confident multi-cluster story."
+    }
+  ],
+  "configs": [
+    {
+      "provider": "openai",
+      "model": "text-embedding-3-small",
+      "dimensions": 1536,
+      "input_type": "",
+      "languages": [],
+      "key": "openai__text-embedding-3-small__1536"
+    },
+    {
+      "provider": "openai",
+      "model": "text-embedding-3-large",
+      "dimensions": 1024,
+      "input_type": "",
+      "languages": [],
+      "key": "openai__text-embedding-3-large__1024"
+    },
+    {
+      "provider": "openai",
+      "model": "text-embedding-3-large",
+      "dimensions": 3072,
+      "input_type": "",
+      "languages": [],
+      "key": "openai__text-embedding-3-large__3072"
+    }
+  ],
+  "row_count": 9,
+  "official_sources": [
+    "https://developers.openai.com/api/reference/resources/embeddings",
+    "https://developers.openai.com/api/docs/models/text-embedding-3-large",
+    "https://docs.cohere.com/docs/cohere-embed",
+    "https://docs.cohere.com/v1/docs/embeddings"
+  ]
+}

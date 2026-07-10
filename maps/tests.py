@@ -1,9 +1,11 @@
 import json
+import math
+from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
-from django.test import Client, TestCase
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -12,20 +14,24 @@ from .services import (
     ConceptTerm,
     EXPANSION_MODE_CONTEXTUAL_HYBRID,
     GraphInputError,
-    build_distance_records,
+    SEMANTIC_MDS_LAYOUT,
     build_edge_records,
     build_node_records,
     cosine_similarity,
     create_map_draft,
     create_map_draft_from_sets,
+    describe_terms_context,
     create_map_draft_from_seed,
     fork_version,
     generate_graph_payload,
     generate_graph_payload_from_terms,
+    interpret_seed,
+    embed_terms,
     map_of_day_version,
     parse_concepts,
     publish_map,
     remove_map_draft_element,
+    strict_graph_json_payload,
     terms_from_element_payload,
     update_map_draft,
     update_map_draft_title,
@@ -199,6 +205,22 @@ class SeedOpenAI(FakeOpenAI):
         self.embeddings = self.Embeddings()
 
 
+class FakeCohere:
+    def __init__(self):
+        self.requests = []
+
+    def embed(self, **kwargs):
+        self.requests.append(kwargs)
+        vectors = []
+        for index, _ in enumerate(kwargs["texts"]):
+            vector = [0.0, 0.0, 0.0]
+            vector[index % 3] = 1.0
+            vector[(index + 1) % 3] = 0.2
+            vectors.append(vector)
+        return SimpleNamespace(embeddings=SimpleNamespace(float=vectors))
+
+
+@override_settings(EMBEDDING_PROVIDER="openai")
 class GraphServiceTests(TestCase):
     def test_parse_concepts_normalizes_and_dedupes(self):
         concepts = parse_concepts(" Memory \nDream, memory\ncity ")
@@ -209,6 +231,33 @@ class GraphServiceTests(TestCase):
     def test_parse_concepts_rejects_empty_input(self):
         with self.assertRaises(GraphInputError):
             parse_concepts("memory, memory")
+
+    @override_settings(
+        EMBEDDING_PROVIDER="cohere",
+        COHERE_EMBEDDING_MODEL="embed-multilingual-v3.0",
+        COHERE_EMBEDDING_INPUT_TYPE="clustering",
+        COHERE_EMBEDDING_DIMENSIONS=None,
+    )
+    def test_cohere_embedding_provider_uses_clustering_contract_and_metadata(self):
+        cohere_client = FakeCohere()
+        terms = parse_concepts("cat, dog, fish")
+
+        payload = generate_graph_payload_from_terms(
+            terms,
+            title="Animals",
+            raw_input="cat, dog, fish",
+            client=FakeOpenAI(),
+            embedding_client=cohere_client,
+        )
+
+        self.assertEqual(cohere_client.requests[0]["model"], "embed-multilingual-v3.0")
+        self.assertEqual(cohere_client.requests[0]["input_type"], "clustering")
+        self.assertEqual(cohere_client.requests[0]["embedding_types"], ["float"])
+        self.assertNotIn("output_dimension", cohere_client.requests[0])
+        self.assertEqual(payload["model_metadata"]["embedding_provider"], "cohere")
+        self.assertEqual(payload["model_metadata"]["embedding_model"], "embed-multilingual-v3.0")
+        self.assertEqual(payload["model_metadata"]["embedding_input_type"], "clustering")
+        self.assertEqual(payload["model_metadata"]["embedding_dimensions"], 3)
 
     def test_cosine_similarity_and_top_k_edges(self):
         self.assertAlmostEqual(cosine_similarity([1, 0], [1, 0]), 1.0)
@@ -222,19 +271,68 @@ class GraphServiceTests(TestCase):
         self.assertEqual(edges[0]["source_index"], 0)
         self.assertEqual(edges[0]["target_index"], 1)
 
-    def test_distance_records_include_all_pairs_and_cosine_distance(self):
-        three_node_distances = build_distance_records([[1, 0], [0, 1], [1, 1]])
-        four_node_distances = build_distance_records([[1, 0], [0, 1], [1, 1], [1, -1]])
+    def test_strict_graph_payload_rejects_legacy_layouts(self):
+        for layout_model in (
+            "all_pair_cosine_distance",
+            "sparse_edge_fallback",
+            "anchor_relative_similarity",
+        ):
+            with self.subTest(layout_model=layout_model):
+                with self.assertRaisesRegex(GraphInputError, "Only set_centered_angular_mds_v1"):
+                    strict_graph_json_payload(
+                        {
+                            "nodes": [{"id": "0"}, {"id": "1"}],
+                            "meta": {"layout_model": layout_model},
+                        },
+                        [],
+                    )
 
-        self.assertEqual(len(three_node_distances), 3)
-        self.assertEqual(len(four_node_distances), 6)
-        diagonal_distance = next(
-            record
-            for record in three_node_distances
-            if record["source_index"] == 0 and record["target_index"] == 2
+    def test_strict_graph_payload_rejects_malformed_semantic_values(self):
+        generated = generate_graph_payload(
+            "memory\ndream\ncity",
+            client=FakeOpenAI(),
         )
-        self.assertAlmostEqual(diagonal_distance["similarity"], 0.707107)
-        self.assertAlmostEqual(diagonal_distance["distance"], 0.292893)
+
+        null_distance_graph = deepcopy(generated["graph_json"])
+        null_distance_graph["distances"][0]["layout_distance"] = None
+        with self.assertRaisesRegex(GraphInputError, "distance records are incomplete"):
+            strict_graph_json_payload(null_distance_graph, generated["node_records"])
+
+        duplicate_pair_graph = deepcopy(generated["graph_json"])
+        duplicate_pair_graph["distances"][1]["source"] = duplicate_pair_graph["distances"][0]["source"]
+        duplicate_pair_graph["distances"][1]["target"] = duplicate_pair_graph["distances"][0]["target"]
+        with self.assertRaisesRegex(GraphInputError, "distance pairs must be unique"):
+            strict_graph_json_payload(duplicate_pair_graph, generated["node_records"])
+
+        invalid_projection_records = deepcopy(generated["node_records"])
+        invalid_projection_records[0]["projection_metadata"]["x"] = ""
+        with self.assertRaisesRegex(GraphInputError, "coordinates must be finite numbers"):
+            strict_graph_json_payload(generated["graph_json"], invalid_projection_records)
+
+        duplicate_node_graph = deepcopy(generated["graph_json"])
+        duplicate_node_graph["nodes"][1]["id"] = duplicate_node_graph["nodes"][0]["id"]
+        with self.assertRaisesRegex(GraphInputError, "node ids must be unique strings"):
+            strict_graph_json_payload(duplicate_node_graph, generated["node_records"])
+
+    @override_settings(OPENAI_EMBEDDING_MODEL="text-embedding-3-large", OPENAI_EMBEDDING_DIMENSIONS=1024)
+    def test_embed_terms_forwards_supported_dimension_setting(self):
+        calls = []
+
+        class RecordingEmbeddings:
+            def create(self, **kwargs):
+                calls.append(kwargs)
+                return SimpleNamespace(
+                    data=[SimpleNamespace(index=0, embedding=[1.0, 0.0])]
+                )
+
+        vectors = embed_terms(
+            [ConceptTerm("cat", "cat", "user")],
+            client=SimpleNamespace(embeddings=RecordingEmbeddings()),
+        )
+
+        self.assertEqual(vectors, [[1.0, 0.0]])
+        self.assertEqual(calls[0]["model"], "text-embedding-3-large")
+        self.assertEqual(calls[0]["dimensions"], 1024)
 
     @patch("maps.services._openai_client", return_value=SeedOpenAI())
     def test_single_concept_seed_uses_contextual_hybrid_expansion(self, _client):
@@ -271,7 +369,7 @@ class GraphServiceTests(TestCase):
         )
 
         nodes = payload["graph_json"]["nodes"]
-        self.assertEqual(payload["graph_json"]["meta"]["layout_model"], "all_pair_cosine_distance")
+        self.assertEqual(payload["graph_json"]["meta"]["layout_model"], SEMANTIC_MDS_LAYOUT)
         self.assertNotIn("anchor_layout", payload["graph_json"]["meta"])
         self.assertEqual(payload["graph_json"]["meta"]["anchor"]["label"], "freedom")
         self.assertEqual(
@@ -295,8 +393,22 @@ class GraphServiceTests(TestCase):
         self.assertEqual(payload["model_metadata"]["expanded_count"], 2)
         self.assertEqual(payload["graph_json"]["meta"]["node_count"], 4)
         self.assertEqual(payload["graph_json"]["meta"]["distance_count"], 6)
-        self.assertEqual(payload["graph_json"]["meta"]["layout_model"], "all_pair_cosine_distance")
+        self.assertEqual(payload["graph_json"]["meta"]["layout_model"], SEMANTIC_MDS_LAYOUT)
+        self.assertEqual(payload["graph_json"]["meta"]["distance_metric"], "cosine")
+        self.assertIn("projection_stress", payload["graph_json"]["meta"])
+        self.assertIn("layout_distance", payload["graph_json"]["distances"][0])
+        self.assertIn("relative_similarity", payload["graph_json"]["distances"][0])
         self.assertEqual(len(payload["graph_json"]["distances"]), 6)
+        cluster_ids = {cluster["id"] for cluster in payload["graph_json"]["meta"]["clusters"]}
+        self.assertEqual(cluster_ids, {node["cluster"] for node in payload["graph_json"]["nodes"]})
+        self.assertTrue(all(cluster["label"] for cluster in payload["graph_json"]["meta"]["clusters"]))
+        self.assertTrue(
+            all(
+                math.isfinite(float(node[coordinate]))
+                for node in payload["graph_json"]["nodes"]
+                for coordinate in ("x", "y")
+            )
+        )
         self.assertEqual(payload["model_metadata"]["relationship_mode"], "clustered")
 
     def test_generate_graph_uses_expansion_descriptions_for_embedding_context(self):
@@ -353,11 +465,11 @@ class GraphServiceTests(TestCase):
         )
 
         self.assertEqual(concept_map.draft_model_metadata["map_mode"], "multi_set")
-        self.assertEqual(concept_map.draft_model_metadata["layout_model"], "all_pair_cosine_distance")
+        self.assertEqual(concept_map.draft_model_metadata["layout_model"], SEMANTIC_MDS_LAYOUT)
         self.assertNotIn("anchor_layout", concept_map.draft_model_metadata)
         self.assertEqual([item["label"] for item in concept_map.draft_model_metadata["sets"]], ["Figures", "Anchors"])
         self.assertEqual(concept_map.draft_graph_json["meta"]["distance_count"], 6)
-        self.assertEqual(concept_map.draft_graph_json["meta"]["layout_model"], "all_pair_cosine_distance")
+        self.assertEqual(concept_map.draft_graph_json["meta"]["layout_model"], SEMANTIC_MDS_LAYOUT)
         self.assertNotIn("layout_role", concept_map.draft_graph_json["nodes"][0])
         self.assertEqual(concept_map.draft_graph_json["nodes"][0]["set_label"], "Figures")
         self.assertEqual(concept_map.draft_node_records[2]["projection_metadata"]["set_label"], "Anchors")
@@ -373,7 +485,91 @@ class GraphServiceTests(TestCase):
         self.assertEqual(concept_map.draft_title, "Pet Companions")
         self.assertEqual(concept_map.draft_model_metadata["input_mode"], "concept_list")
         self.assertEqual(concept_map.draft_model_metadata["relationship_mode"], "broad")
+        self.assertEqual(
+            concept_map.draft_model_metadata["description_context_version"],
+            "semantic_neighborhood_single_sense_v2",
+        )
         self.assertEqual(concept_map.draft_node_records[1]["description"], "domesticated canine companion")
+
+    def test_seed_list_retries_when_initial_descriptions_are_incomplete(self):
+        class Responses:
+            def __init__(self):
+                self.calls = []
+
+            def create(self, **kwargs):
+                self.calls.append(kwargs)
+                schema_name = kwargs["text"]["format"]["name"]
+                if schema_name == "map_seed_interpretation":
+                    return SimpleNamespace(
+                        output_text=json.dumps(
+                            {
+                                "input_mode": "concept_list",
+                                "title": "Pet Animals",
+                                "relationship_mode": "clustered",
+                                "elements": [
+                                    {"label": "cat", "description": "pet mammal; feline", "relation_type": "semantic_neighbor"},
+                                    {"label": "dog", "description": "", "relation_type": "semantic_neighbor"},
+                                    {"label": "fish", "description": "aquatic pet; fish", "relation_type": "semantic_neighbor"},
+                                ],
+                            }
+                        )
+                    )
+                return SimpleNamespace(
+                    output_text=json.dumps(
+                        {
+                            "title": "Pet Animals",
+                            "elements": [
+                                {"label": "cat", "description": "pet mammal; feline"},
+                                {"label": "dog", "description": "pet mammal; canine"},
+                                {"label": "fish", "description": "aquatic pet; fish"},
+                            ],
+                        }
+                    )
+                )
+
+        responses = Responses()
+        result = interpret_seed("cat, dog, fish", client=SimpleNamespace(responses=responses))
+
+        self.assertEqual(
+            [term.description for term in result.terms],
+            ["pet mammal; feline", "pet mammal; canine", "aquatic pet; fish"],
+        )
+        self.assertEqual(
+            [call["text"]["format"]["name"] for call in responses.calls],
+            ["map_seed_interpretation", "draft_element_descriptions"],
+        )
+        elements_schema = responses.calls[0]["text"]["format"]["schema"]["properties"]["elements"]
+        self.assertEqual(elements_schema["minItems"], 3)
+        self.assertEqual(elements_schema["maxItems"], 3)
+        self.assertEqual(elements_schema["items"]["properties"]["description"]["minLength"], 1)
+
+    def test_fixed_description_generation_rejects_repeated_incomplete_output(self):
+        class Responses:
+            def __init__(self):
+                self.call_count = 0
+
+            def create(self, **kwargs):
+                self.call_count += 1
+                return SimpleNamespace(
+                    output_text=json.dumps(
+                        {
+                            "title": "Incomplete",
+                            "elements": [
+                                {"label": "cat", "description": "pet mammal; feline"},
+                                {"label": "dog", "description": ""},
+                                {"label": "fish", "description": "aquatic pet; fish"},
+                            ],
+                        }
+                    )
+                )
+
+        responses = Responses()
+        with self.assertRaisesRegex(GraphInputError, "dog"):
+            describe_terms_context(
+                parse_concepts("cat, dog, fish"),
+                client=SimpleNamespace(responses=responses),
+            )
+        self.assertEqual(responses.call_count, 2)
 
     @patch("maps.services._openai_client", return_value=SeedOpenAI())
     def test_seed_set_description_generates_ai_elements(self, _client):
@@ -409,7 +605,7 @@ class GraphServiceTests(TestCase):
         self.assertNotIn("description", concept_map.draft_graph_json["nodes"][2])
 
     @patch("maps.services._openai_client", return_value=SeedOpenAI())
-    def test_remove_draft_element_prunes_existing_graph_without_regeneration(self, _client):
+    def test_remove_draft_element_recomputes_local_geometry_without_api_call(self, _client):
         owner = User.objects.create_user(username="remove-owner", password="test-pass")
         concept_map = create_map_draft(owner, title="Old", raw_input="cat\ndog\nfish", expand=False)
 
@@ -422,6 +618,9 @@ class GraphServiceTests(TestCase):
         self.assertEqual([node["label"] for node in concept_map.draft_graph_json["nodes"]], ["cat", "fish"])
         self.assertEqual(concept_map.draft_model_metadata["final_count"], 2)
         self.assertEqual(concept_map.draft_graph_json["meta"]["distance_count"], 1)
+        self.assertEqual(concept_map.draft_graph_json["meta"]["layout_model"], SEMANTIC_MDS_LAYOUT)
+        self.assertEqual(concept_map.draft_graph_json["meta"]["cluster_count"], 1)
+        self.assertIn("layout_distance", concept_map.draft_graph_json["distances"][0])
         self.assertNotIn("description", concept_map.draft_graph_json["nodes"][0])
 
     @patch("maps.services._openai_client", return_value=SeedOpenAI())
@@ -459,6 +658,7 @@ class GraphServiceTests(TestCase):
         self.assertEqual(concept_map.draft_node_records[2]["source_type"], "ai_expanded")
 
 
+@override_settings(EMBEDDING_PROVIDER="openai")
 class PublishVersioningTests(TestCase):
     def setUp(self):
         self.owner = User.objects.create_user(username="owner", password="test-pass")
@@ -548,6 +748,7 @@ class PublishVersioningTests(TestCase):
         self.assertEqual(map_of_day_version(), second_version)
 
 
+@override_settings(EMBEDDING_PROVIDER="openai")
 class MapApiTests(TestCase):
     def setUp(self):
         self.owner = User.objects.create_user(username="owner", password="test-pass")
@@ -581,6 +782,20 @@ class MapApiTests(TestCase):
         self.assertEqual(publish_response.status_code, 200)
         self.assertEqual(publish_response.json()["version"], 1)
         self.assertEqual(publish_response.json()["graph"]["meta"]["distance_count"], 3)
+        self.assertEqual(
+            publish_response.json()["graph"]["meta"]["layout_model"],
+            SEMANTIC_MDS_LAYOUT,
+        )
+        self.assertIn("layout_distance", publish_response.json()["graph"]["distances"][0])
+        self.assertIn("clusters", publish_response.json()["graph"]["meta"])
+        self.assertIn("projection_stress", publish_response.json()["graph"]["meta"])
+        self.assertTrue(
+            all(
+                math.isfinite(float(node[coordinate]))
+                for node in publish_response.json()["graph"]["nodes"]
+                for coordinate in ("x", "y")
+            )
+        )
 
         list_response = self.client.get("/api/maps/")
         self.assertEqual(len(list_response.json()), 1)
@@ -654,7 +869,7 @@ class MapApiTests(TestCase):
         self.assertEqual(payload["graph"]["nodes"][0]["description"], "cat description")
         self.assertTrue(payload["has_unpublished_changes"])
 
-    @patch("maps.services._openai_client", return_value=FakeOpenAI())
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
     def test_api_normalizes_legacy_set_create_payload_to_single_set(self, _client):
         self.client.force_login(self.owner)
 
@@ -675,7 +890,7 @@ class MapApiTests(TestCase):
         self.assertNotIn("map_mode", payload["graph"]["meta"])
         self.assertNotIn("set_label", payload["graph"]["nodes"][0])
 
-    @patch("maps.services._openai_client", return_value=FakeOpenAI())
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
     def test_api_normalizes_legacy_set_update_payload_to_single_set(self, _client):
         self.client.force_login(self.owner)
         concept_map = create_map_draft(self.owner, title="Existing", raw_input="memory\ndream", expand=False)
@@ -747,6 +962,7 @@ class MapApiTests(TestCase):
         self.assertEqual(response.status_code, 404)
 
 
+@override_settings(EMBEDDING_PROVIDER="openai")
 class TemplateSmokeTests(TestCase):
     def setUp(self):
         self.owner = User.objects.create_user(username="owner", password="test-pass")
@@ -769,6 +985,10 @@ class TemplateSmokeTests(TestCase):
         self.assertNotContains(response, "Fork")
         self.assertContains(response, "pairwise distances")
         self.assertNotContains(response, "data-edge-filter")
+        self.assertContains(response, "maps/label-layout.js")
+        self.assertContains(response, "graph-label-leader")
+        self.assertContains(response, 'id="featured-graph"')
+        self.assertContains(response, 'data-node-popover')
 
         MapOfDaySelection.objects.all().delete()
         response = self.client.get(reverse("maps:index"))
@@ -863,6 +1083,25 @@ class TemplateSmokeTests(TestCase):
         self.assertNotContains(response, "Regenerate Draft")
         self.assertNotContains(response, 'name="relationship_mode"')
         self.assertNotContains(response, "data-edge-filter")
+        self.assertContains(response, "const initialGraph = JSON.parse")
+
+    @patch("maps.services._openai_client", return_value=FakeOpenAI())
+    def test_owner_permanent_version_does_not_replace_draft_sidebar_from_snapshot(self, _client):
+        self.client.force_login(self.owner)
+        concept_map = create_map_draft(
+            self.owner,
+            title="Published snapshot",
+            raw_input="memory\ndream\ncity",
+            expand=False,
+        )
+        version = publish_map(concept_map)
+
+        response = self.client.get(
+            reverse("maps:version", args=[concept_map.public_id, version.version_number])
+        )
+
+        self.assertContains(response, "Draft Items")
+        self.assertNotContains(response, "const initialGraph = JSON.parse")
 
     @patch("maps.services._openai_client", return_value=FakeOpenAI())
     def test_owner_detail_hides_multi_set_editor_for_legacy_multi_set_draft(self, _client):
@@ -913,6 +1152,28 @@ class TemplateSmokeTests(TestCase):
         self.assertContains(response, "pairwise distances")
         self.assertContains(response, 'data-node-popover')
         self.assertNotContains(response, "data-edge-filter")
+
+    @patch("maps.services._openai_client", return_value=FakeOpenAI())
+    def test_malformed_persisted_graph_renders_explicit_error_payload(self, _client):
+        concept_map = create_map_draft(
+            self.owner,
+            title="Invalid snapshot",
+            raw_input="memory\ndream\ncity",
+            expand=False,
+        )
+        version = publish_map(concept_map)
+        graph_json = dict(version.graph_json)
+        graph_json["meta"] = {**graph_json["meta"], "layout_model": "all_pair_cosine_distance"}
+        version.graph_json = graph_json
+        version.save(update_fields=["graph_json"])
+
+        response = self.client.get(
+            reverse("maps:version", args=[concept_map.public_id, version.version_number])
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Only set_centered_angular_mds_v1 graph payloads are supported.")
+        self.assertContains(response, 'data-network-graph')
 
     @patch("maps.services._openai_client", return_value=SeedOpenAI())
     def test_published_version_includes_descriptions_for_node_popovers(self, _client):

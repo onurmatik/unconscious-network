@@ -19,7 +19,7 @@
         <div class="group relative flex h-[650px] w-full flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-[0_2px_8px_rgba(0,0,0,0.04)]">
           <div class="bg-grid relative min-h-0 flex-1 overflow-hidden">
             {{ featured_graph_payload|json_script:"featured-graph-data" }}
-            <div id="featured-graph" class="absolute inset-0 z-10" data-network-graph data-graph-source="featured-graph-data" data-graph-legend="featured-legend"></div>
+            <div id="featured-graph" class="absolute inset-0 z-10" data-network-graph data-graph-source="featured-graph-data" data-node-popover data-graph-legend="featured-legend"></div>
 
             <div class="absolute left-6 top-6 z-30 hidden rounded-lg border border-stone-200/50 bg-white/80 p-3 shadow-sm backdrop-blur-md sm:block">
               <p class="mb-2 text-xs font-medium uppercase tracking-wider text-stone-500">Semantic Regions</p>

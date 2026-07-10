@@ -2,7 +2,7 @@
 
 ## Summary
 
-Unconscious Network Atlas is a web app that lets users enter a set of words or concepts, generates OpenAI embeddings, and visualizes their semantic relationships as a network graph.
+Unconscious Network Atlas is a web app that lets users enter a set of words or concepts, generates provider-selected embeddings, and visualizes their semantic relationships as a network graph.
 
 The product language is English, written for an international audience with clear, non-localized terminology.
 
@@ -37,10 +37,27 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
 
 ### Embeddings
 
-- Default `OPENAI_EMBEDDING_MODEL=text-embedding-3-small`.
-- Use cosine similarity.
+- Support explicit `EMBEDDING_PROVIDER=openai|cohere`; the evaluated local
+  production selection is Cohere `embed-multilingual-v3.0` with
+  `input_type=clustering` and its fixed 1024-dimensional output.
+- Keep OpenAI `text-embedding-3-small` available as the backward-compatible
+  provider when `EMBEDDING_PROVIDER` is unset.
+- Optional `OPENAI_EMBEDDING_DIMENSIONS` is forwarded through OpenAI's
+  model-trained `dimensions` parameter; raw dimensions are not manually
+  selected or weighted.
+- Optional `COHERE_EMBEDDING_DIMENSIONS` is forwarded as `output_dimension`
+  only for Cohere Embed v4.
+- Keep raw cosine similarity and cosine distance as inspectable, cross-map
+  values.
+- Build within-set geometry from set-centered residual vectors and angular
+  distance for sets of at least four items; smaller sets use normalized raw
+  vectors.
+- Use deterministic classical MDS for the persisted 2D projection.
+- Use deterministic average-linkage clustering with silhouette model selection
+  instead of connected components from a global threshold graph; keep weak
+  partitions as one cluster unless silhouette reaches `0.08`.
 - Persist sparse threshold/top-k edges for compatibility and semantic-region metadata.
-- Include all unordered pairwise cosine distances in graph JSON for layout.
+- Include raw and relative values for all unordered pairs in graph JSON.
 - Store embedding vectors in SQLite JSON for v1.
 - Keep the service boundary open for pgvector later.
 
@@ -49,12 +66,34 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
 - Default `OPENAI_EXPANSION_MODEL=gpt-5-mini`.
 - When enabled, generate 3-8 related concepts for the input set.
 - Dedupe generated concepts against user-provided terms before embedding.
+- Keep private embedding-helper descriptions short and single-sense, use a
+  consistent English type/domain vocabulary across label languages, and do not
+  invent meanings for unknown or coined tokens.
+- Require exact output cardinality and non-empty descriptions; retry a fixed
+  list once and fail visibly if any label still lacks context.
 - Embed all final terms together before graph construction.
 
 ### Frontend
 
 - Use Django templates, vanilla JavaScript, and Tailwind CSS.
-- Use a D3 force graph driven by invisible all-pair distance constraints.
+- Render new semantic snapshots directly from their persisted MDS coordinates;
+  do not let force simulation overwrite the projection.
+- Show cluster-reading regions and content-derived labels from `meta.clusters`
+  in the canvas, legend, and owner item list.
+- Keep semantic node coordinates immutable during label layout. Place measured
+  text boxes around those fixed nodes with deterministic collision avoidance,
+  treating other nodes and cluster-label pills as obstacles.
+- Draw subtle dashed leader lines only for displaced labels. Use a white text
+  halo without introducing new graph colors.
+- Hide only labels that remain unresolved at compact/mobile widths. Every node
+  remains keyboard/tap accessible through its full ARIA label, SVG title, and
+  node-detail popover.
+- Truncate visible node text by measured pixel width when necessary while
+  preserving the full label in accessibility and detail surfaces.
+- Require D3 v7, `ResizeObserver`, the exact
+  `set_centered_angular_mds_v1` layout model, complete all-pair geometry, and
+  finite persisted coordinates. Invalid or legacy payloads must produce a
+  visible diagnostic instead of switching renderers or layout algorithms.
 - The English UI should include:
   - Concept textarea.
   - Title input.
@@ -74,7 +113,13 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
 - Service tests with mocked OpenAI embedding and expansion responses.
 - API tests for creating maps, fetching maps, listing recent maps, invalid input, empty input, oversized input, missing API key, UUID public ids, owner-only mutations, read-only non-owner access, and forking.
 - Template/UI smoke tests for initial page rendering and graph payload hydration.
+- Pure JavaScript tests for deterministic fixed-node label placement, collision
+  removal, cluster-label obstacles, compact disclosure, and leader endpoints.
 - Manual acceptance: enter 8-12 English or multilingual concepts, generate a graph, toggle expansion, reload the shared URL, verify that the persisted graph renders, verify that a non-owner sees it as read-only, and verify that forking creates an editable owned copy.
+- Responsive graph acceptance: inspect dense and long-label sets at desktop and
+  mobile widths; visible node labels must have zero label/label,
+  label/foreign-node, and label/cluster-label overlaps, and a hidden label must
+  open its full node-detail content on tap/focus.
 
 ## Assumptions
 
@@ -84,7 +129,9 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
 - Creating and forking maps require an authenticated user so ownership can be enforced.
 - Non-owners can read public maps but cannot mutate the original map.
 - No background job queue in v1; requests run synchronously with clear loading and error states.
-- OpenAI API key comes from `OPENAI_API_KEY`; a missing key produces a visible setup error.
-- OpenAI embedding defaults are based on official docs:
-  - [Embeddings guide](https://platform.openai.com/docs/guides/embeddings)
-  - [text-embedding-3-small](https://platform.openai.com/docs/models/text-embedding-3-small)
+- OpenAI generation uses `OPENAI_API_KEY`; Cohere embeddings use
+  `COHERE_API_KEY` when selected. Missing provider credentials produce a
+  visible setup error.
+- Provider behavior is based on official docs:
+  - [OpenAI embeddings API](https://developers.openai.com/api/reference/resources/embeddings)
+  - [Cohere Embed models](https://docs.cohere.com/docs/cohere-embed)

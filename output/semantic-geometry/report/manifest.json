@@ -1,0 +1,577 @@
+{
+  "version": 1,
+  "surface": "report",
+  "title": "Semantic Geometri ve Embedding Değerlendirmesi",
+  "description": "Çok dilli embedding, mesafe dönüşümü ve kümeleme değerlendirmesinin teknik karar raporu.",
+  "generatedAt": "2026-07-10T08:40:31.003877+00:00",
+  "blocks": [
+    {
+      "id": "title",
+      "type": "markdown",
+      "layout": "full",
+      "body": "# Semantic Geometri ve Embedding Değerlendirmesi"
+    },
+    {
+      "id": "summary",
+      "type": "markdown",
+      "layout": "full",
+      "body": "## Teknik Özet\n\nOne-size üretim seçimi **Cohere embed-multilingual-v3.0 / 1024 / clustering**. Set-centered angular geometri ve classical MDS korunuyor; minimum cluster silhouette **0.08**. AI açıklamaları exact-cardinality, non-empty, single-sense ve neutral-unknown sözleşmesiyle üretiliyor."
+    },
+    {
+      "id": "headline",
+      "type": "metric-strip",
+      "layout": "full",
+      "cardIds": [
+        "datasets_card",
+        "configs_card",
+        "replicates_card",
+        "score_card",
+        "threshold_card"
+      ]
+    },
+    {
+      "id": "provider_finding",
+      "type": "markdown",
+      "layout": "full",
+      "body": "## Sağlayıcı seçimi: Cohere multilingual v3 en güçlü ortak yol\n\nÜç bağımsız production-context tekrarında en yüksek replicate robustness, pair AUC ve worst-dataset skorunu veriyor. OpenAI large/1024 en yakın alternatif; Cohere v4 bu kısa semantic-label görevinde geride."
+    },
+    {
+      "id": "provider_chart_block",
+      "type": "chart",
+      "layout": "full",
+      "chartId": "provider_chart"
+    },
+    {
+      "id": "threshold_finding",
+      "type": "markdown",
+      "layout": "full",
+      "body": "## Küme güveni: 0.08 doğru denge\n\n0.06 çoğu modelde nonsense false-cluster üretirken 0.10 global history, mixed living things ve US figures gibi gözle anlamlı zayıf yapıları bastırıyor. Finalistlerin tamamı 0.08'de nonsense'i tek kümede tutuyor."
+    },
+    {
+      "id": "threshold_chart_block",
+      "type": "chart",
+      "layout": "full",
+      "chartId": "threshold_chart"
+    },
+    {
+      "id": "distance_finding",
+      "type": "markdown",
+      "layout": "full",
+      "body": "## Mesafe dönüşümü: d² yapı ile birlikte hatayı da büyütüyor\n\nMonoton dönüşümler komşu sırasını değiştirmez. Centered squared ve centered cosine yapı skorunu artırsa da anlamsız sette altı küme üretir; centered angular en iyi kalite/güvenlik dengesidir."
+    },
+    {
+      "id": "distance_chart_block",
+      "type": "chart",
+      "layout": "full",
+      "chartId": "distance_chart"
+    },
+    {
+      "id": "prompt_finding",
+      "type": "markdown",
+      "layout": "full",
+      "body": "## Prompt handoff artık eksik açıklamayı sessizce kabul etmiyor\n\nStructured output exact item count ve non-empty description gerektiriyor. Servis label coverage'ı kontrol ediyor, fixed list'i bir kez tekrar ediyor ve hâlâ eksikse görünür hata veriyor. Üç tam koşuda sıfır boş açıklama ve sıfır uydurulmuş unknown anlamı var."
+    },
+    {
+      "id": "prompt_table_block",
+      "type": "table",
+      "layout": "full",
+      "tableId": "prompt_table"
+    },
+    {
+      "id": "recommendations",
+      "type": "markdown",
+      "layout": "full",
+      "body": "## Uygulanan kararlar ve sınırlar\n\n1. Cohere multilingual v3/1024/clustering provider yolunu kullan.\n2. Set-center → angular → classical MDS hattını koru.\n3. Minimum silhouette değerini 0.08 tut.\n4. Exact/non-empty/single-sense/neutral-unknown açıklama sözleşmesini uygula.\n5. Yerel dimension seçimi, eksen ağırlığı veya bare/context vector blend ekleme.\n6. Şimdilik size/language router ekleme; alt-grup örneklemleri yetersiz.\n\n### Sınırlamalar\n\nGold gruplar tek olası okuma değildir; mixed US/TR public figures ülke veya domain ekseninde anlamlı ayrışabilir. 2D projection bütün yüksek-boyutlu ilişkileri koruyamaz. Prompt çıktıları stochastic olduğu için weak-silhouette haritalar üretimde örneklenmelidir."
+    },
+    {
+      "id": "sources_note",
+      "type": "markdown",
+      "layout": "full",
+      "body": "## Kaynaklar\n\nYerel tekrar üretim: `docs/semantic-geometry-evaluation.ipynb`. Resmî kaynaklar: [OpenAI Embeddings API](https://developers.openai.com/api/reference/resources/embeddings), [Cohere Embed](https://docs.cohere.com/docs/cohere-embed), [Cohere input types](https://docs.cohere.com/v1/docs/embeddings)."
+    }
+  ],
+  "cards": [
+    {
+      "id": "datasets_card",
+      "dataset": "headline",
+      "source": {
+        "id": "provider_replicates",
+        "label": "Üç üretim-context sağlayıcı tekrarı",
+        "path": "output/semantic-geometry/production-core-r3/summary.csv",
+        "query": {
+          "engine": "duckdb",
+          "language": "sql",
+          "sql": "WITH reps AS (SELECT 'replicate_1' replicate, * FROM read_csv_auto('output/semantic-geometry/production-threshold-sweep/summary.csv') WHERE cluster_min_silhouette = 0.08 UNION ALL SELECT 'replicate_2', * FROM read_csv_auto('output/semantic-geometry/production-threshold-r2/summary.csv') WHERE cluster_min_silhouette = 0.08 UNION ALL SELECT 'replicate_3', * FROM read_csv_auto('output/semantic-geometry/production-core-r3/summary.csv') WHERE cluster_min_silhouette = 0.08) SELECT config_key, avg(robust_score) mean_robust, min(robust_score) worst_replicate, avg(mean_pair_auc) mean_pair_auc, avg(mean_adjusted_rand) mean_adjusted_rand FROM reps GROUP BY config_key",
+          "description": "Üç bağımsız strict interpret_seed koşusunda finalist sağlayıcıları karşılaştırır.",
+          "tables_used": [
+            "output/semantic-geometry/production-threshold-sweep/summary.csv",
+            "output/semantic-geometry/production-threshold-r2/summary.csv",
+            "output/semantic-geometry/production-core-r3/summary.csv"
+          ],
+          "filters": [
+            "cluster_min_silhouette = 0.08",
+            "five finalist configurations"
+          ],
+          "metric_definitions": [
+            "robust_score = 0.65 * mean_overall + 0.25 * worst_overall + 0.10 * unstructured_score",
+            "replicate_robustness = 0.60 * mean_robust + 0.30 * worst_replicate + 0.10 * nonsense_pass"
+          ],
+          "executed_at": "2026-07-10T00:00:00+03:00"
+        }
+      },
+      "metrics": [
+        {
+          "label": "İncelenen set",
+          "field": "dataset_count",
+          "format": "number"
+        }
+      ]
+    },
+    {
+      "id": "configs_card",
+      "dataset": "headline",
+      "source": {
+        "id": "provider_replicates",
+        "label": "Üç üretim-context sağlayıcı tekrarı",
+        "path": "output/semantic-geometry/production-core-r3/summary.csv",
+        "query": {
+          "engine": "duckdb",
+          "language": "sql",
+          "sql": "WITH reps AS (SELECT 'replicate_1' replicate, * FROM read_csv_auto('output/semantic-geometry/production-threshold-sweep/summary.csv') WHERE cluster_min_silhouette = 0.08 UNION ALL SELECT 'replicate_2', * FROM read_csv_auto('output/semantic-geometry/production-threshold-r2/summary.csv') WHERE cluster_min_silhouette = 0.08 UNION ALL SELECT 'replicate_3', * FROM read_csv_auto('output/semantic-geometry/production-core-r3/summary.csv') WHERE cluster_min_silhouette = 0.08) SELECT config_key, avg(robust_score) mean_robust, min(robust_score) worst_replicate, avg(mean_pair_auc) mean_pair_auc, avg(mean_adjusted_rand) mean_adjusted_rand FROM reps GROUP BY config_key",
+          "description": "Üç bağımsız strict interpret_seed koşusunda finalist sağlayıcıları karşılaştırır.",
+          "tables_used": [
+            "output/semantic-geometry/production-threshold-sweep/summary.csv",
+            "output/semantic-geometry/production-threshold-r2/summary.csv",
+            "output/semantic-geometry/production-core-r3/summary.csv"
+          ],
+          "filters": [
+            "cluster_min_silhouette = 0.08",
+            "five finalist configurations"
+          ],
+          "metric_definitions": [
+            "robust_score = 0.65 * mean_overall + 0.25 * worst_overall + 0.10 * unstructured_score",
+            "replicate_robustness = 0.60 * mean_robust + 0.30 * worst_replicate + 0.10 * nonsense_pass"
+          ],
+          "executed_at": "2026-07-10T00:00:00+03:00"
+        }
+      },
+      "metrics": [
+        {
+          "label": "Embedding konfigürasyonu",
+          "field": "config_count",
+          "format": "number"
+        }
+      ]
+    },
+    {
+      "id": "replicates_card",
+      "dataset": "headline",
+      "source": {
+        "id": "provider_replicates",
+        "label": "Üç üretim-context sağlayıcı tekrarı",
+        "path": "output/semantic-geometry/production-core-r3/summary.csv",
+        "query": {
+          "engine": "duckdb",
+          "language": "sql",
+          "sql": "WITH reps AS (SELECT 'replicate_1' replicate, * FROM read_csv_auto('output/semantic-geometry/production-threshold-sweep/summary.csv') WHERE cluster_min_silhouette = 0.08 UNION ALL SELECT 'replicate_2', * FROM read_csv_auto('output/semantic-geometry/production-threshold-r2/summary.csv') WHERE cluster_min_silhouette = 0.08 UNION ALL SELECT 'replicate_3', * FROM read_csv_auto('output/semantic-geometry/production-core-r3/summary.csv') WHERE cluster_min_silhouette = 0.08) SELECT config_key, avg(robust_score) mean_robust, min(robust_score) worst_replicate, avg(mean_pair_auc) mean_pair_auc, avg(mean_adjusted_rand) mean_adjusted_rand FROM reps GROUP BY config_key",
+          "description": "Üç bağımsız strict interpret_seed koşusunda finalist sağlayıcıları karşılaştırır.",
+          "tables_used": [
+            "output/semantic-geometry/production-threshold-sweep/summary.csv",
+            "output/semantic-geometry/production-threshold-r2/summary.csv",
+            "output/semantic-geometry/production-core-r3/summary.csv"
+          ],
+          "filters": [
+            "cluster_min_silhouette = 0.08",
+            "five finalist configurations"
+          ],
+          "metric_definitions": [
+            "robust_score = 0.65 * mean_overall + 0.25 * worst_overall + 0.10 * unstructured_score",
+            "replicate_robustness = 0.60 * mean_robust + 0.30 * worst_replicate + 0.10 * nonsense_pass"
+          ],
+          "executed_at": "2026-07-10T00:00:00+03:00"
+        }
+      },
+      "metrics": [
+        {
+          "label": "Prompt tekrarı",
+          "field": "prompt_replicates",
+          "format": "number"
+        }
+      ]
+    },
+    {
+      "id": "score_card",
+      "dataset": "headline",
+      "source": {
+        "id": "provider_replicates",
+        "label": "Üç üretim-context sağlayıcı tekrarı",
+        "path": "output/semantic-geometry/production-core-r3/summary.csv",
+        "query": {
+          "engine": "duckdb",
+          "language": "sql",
+          "sql": "WITH reps AS (SELECT 'replicate_1' replicate, * FROM read_csv_auto('output/semantic-geometry/production-threshold-sweep/summary.csv') WHERE cluster_min_silhouette = 0.08 UNION ALL SELECT 'replicate_2', * FROM read_csv_auto('output/semantic-geometry/production-threshold-r2/summary.csv') WHERE cluster_min_silhouette = 0.08 UNION ALL SELECT 'replicate_3', * FROM read_csv_auto('output/semantic-geometry/production-core-r3/summary.csv') WHERE cluster_min_silhouette = 0.08) SELECT config_key, avg(robust_score) mean_robust, min(robust_score) worst_replicate, avg(mean_pair_auc) mean_pair_auc, avg(mean_adjusted_rand) mean_adjusted_rand FROM reps GROUP BY config_key",
+          "description": "Üç bağımsız strict interpret_seed koşusunda finalist sağlayıcıları karşılaştırır.",
+          "tables_used": [
+            "output/semantic-geometry/production-threshold-sweep/summary.csv",
+            "output/semantic-geometry/production-threshold-r2/summary.csv",
+            "output/semantic-geometry/production-core-r3/summary.csv"
+          ],
+          "filters": [
+            "cluster_min_silhouette = 0.08",
+            "five finalist configurations"
+          ],
+          "metric_definitions": [
+            "robust_score = 0.65 * mean_overall + 0.25 * worst_overall + 0.10 * unstructured_score",
+            "replicate_robustness = 0.60 * mean_robust + 0.30 * worst_replicate + 0.10 * nonsense_pass"
+          ],
+          "executed_at": "2026-07-10T00:00:00+03:00"
+        }
+      },
+      "metrics": [
+        {
+          "label": "Kazanan replicate robustness",
+          "field": "winner_replicate_robustness",
+          "format": "number"
+        }
+      ]
+    },
+    {
+      "id": "threshold_card",
+      "dataset": "headline",
+      "source": {
+        "id": "production_threshold",
+        "label": "Üretim küme güven eşiği taraması",
+        "path": "output/semantic-geometry/production-threshold-sweep/summary.csv",
+        "query": {
+          "engine": "duckdb",
+          "language": "sql",
+          "sql": "SELECT cluster_min_silhouette, avg(robust_score) mean_robust, avg(mean_adjusted_rand) mean_ari, avg(unstructured_score) mean_noise_pass FROM read_csv_auto('output/semantic-geometry/production-threshold-sweep/summary.csv') WHERE unstructured_cluster_count IS NOT NULL GROUP BY cluster_min_silhouette ORDER BY cluster_min_silhouette",
+          "description": "Gerçek üretim açıklamalarında 0.06-0.15 silhouette eşiklerini karşılaştırır.",
+          "tables_used": [
+            "output/semantic-geometry/production-threshold-sweep/summary.csv"
+          ],
+          "filters": [
+            "full-coverage configurations only"
+          ],
+          "metric_definitions": [
+            "mean_noise_pass = average unstructured control score"
+          ],
+          "executed_at": "2026-07-10T00:00:00+03:00"
+        }
+      },
+      "metrics": [
+        {
+          "label": "Minimum silhouette",
+          "field": "cluster_threshold",
+          "format": "number"
+        }
+      ]
+    }
+  ],
+  "charts": [
+    {
+      "id": "provider_chart",
+      "title": "Üç üretim-context tekrarında finalist sıralaması",
+      "subtitle": "Cohere multilingual v3 en yüksek replicate robustness ve worst-set kalitesini veriyor.",
+      "type": "bar",
+      "dataset": "provider_leaderboard",
+      "source": {
+        "id": "provider_replicates",
+        "label": "Üç üretim-context sağlayıcı tekrarı",
+        "path": "output/semantic-geometry/production-core-r3/summary.csv",
+        "query": {
+          "engine": "duckdb",
+          "language": "sql",
+          "sql": "WITH reps AS (SELECT 'replicate_1' replicate, * FROM read_csv_auto('output/semantic-geometry/production-threshold-sweep/summary.csv') WHERE cluster_min_silhouette = 0.08 UNION ALL SELECT 'replicate_2', * FROM read_csv_auto('output/semantic-geometry/production-threshold-r2/summary.csv') WHERE cluster_min_silhouette = 0.08 UNION ALL SELECT 'replicate_3', * FROM read_csv_auto('output/semantic-geometry/production-core-r3/summary.csv') WHERE cluster_min_silhouette = 0.08) SELECT config_key, avg(robust_score) mean_robust, min(robust_score) worst_replicate, avg(mean_pair_auc) mean_pair_auc, avg(mean_adjusted_rand) mean_adjusted_rand FROM reps GROUP BY config_key",
+          "description": "Üç bağımsız strict interpret_seed koşusunda finalist sağlayıcıları karşılaştırır.",
+          "tables_used": [
+            "output/semantic-geometry/production-threshold-sweep/summary.csv",
+            "output/semantic-geometry/production-threshold-r2/summary.csv",
+            "output/semantic-geometry/production-core-r3/summary.csv"
+          ],
+          "filters": [
+            "cluster_min_silhouette = 0.08",
+            "five finalist configurations"
+          ],
+          "metric_definitions": [
+            "robust_score = 0.65 * mean_overall + 0.25 * worst_overall + 0.10 * unstructured_score",
+            "replicate_robustness = 0.60 * mean_robust + 0.30 * worst_replicate + 0.10 * nonsense_pass"
+          ],
+          "executed_at": "2026-07-10T00:00:00+03:00"
+        }
+      },
+      "encodings": {
+        "x": {
+          "field": "config",
+          "type": "nominal",
+          "label": "Konfigürasyon"
+        },
+        "y": {
+          "field": "replicate_robustness",
+          "type": "quantitative",
+          "label": "Replicate robustness",
+          "format": "number"
+        }
+      },
+      "options": {
+        "orientation": "horizontal",
+        "grouping": "single"
+      },
+      "valueFormat": "number",
+      "layout": "full"
+    },
+    {
+      "id": "threshold_chart",
+      "title": "Üretim minimum silhouette hassasiyeti",
+      "subtitle": "0.08, nonsense güvenliğini korurken anlamlı zayıf kümeleri geri getiriyor.",
+      "type": "line",
+      "dataset": "threshold_sweep",
+      "source": {
+        "id": "production_threshold",
+        "label": "Üretim küme güven eşiği taraması",
+        "path": "output/semantic-geometry/production-threshold-sweep/summary.csv",
+        "query": {
+          "engine": "duckdb",
+          "language": "sql",
+          "sql": "SELECT cluster_min_silhouette, avg(robust_score) mean_robust, avg(mean_adjusted_rand) mean_ari, avg(unstructured_score) mean_noise_pass FROM read_csv_auto('output/semantic-geometry/production-threshold-sweep/summary.csv') WHERE unstructured_cluster_count IS NOT NULL GROUP BY cluster_min_silhouette ORDER BY cluster_min_silhouette",
+          "description": "Gerçek üretim açıklamalarında 0.06-0.15 silhouette eşiklerini karşılaştırır.",
+          "tables_used": [
+            "output/semantic-geometry/production-threshold-sweep/summary.csv"
+          ],
+          "filters": [
+            "full-coverage configurations only"
+          ],
+          "metric_definitions": [
+            "mean_noise_pass = average unstructured control score"
+          ],
+          "executed_at": "2026-07-10T00:00:00+03:00"
+        }
+      },
+      "encodings": {
+        "x": {
+          "field": "cluster_min_silhouette",
+          "type": "quantitative",
+          "label": "Minimum silhouette"
+        },
+        "y": {
+          "field": "mean_robust",
+          "type": "quantitative",
+          "label": "Ortalama robust skor",
+          "format": "number"
+        }
+      },
+      "valueFormat": "number",
+      "layout": "full"
+    },
+    {
+      "id": "distance_chart",
+      "title": "Mesafe dönüşümü kalite/güvenlik dengesi",
+      "subtitle": "False-cluster üreten centered squared/cosine varyantları kırmızı grupta.",
+      "type": "bar",
+      "dataset": "distance_variants",
+      "source": {
+        "id": "distance_grid",
+        "label": "Mesafe dönüşümü matrisi",
+        "path": "output/semantic-geometry/full/summary.csv",
+        "query": {
+          "engine": "duckdb",
+          "language": "sql",
+          "sql": "SELECT * FROM read_csv_auto('output/semantic-geometry/full/summary.csv') WHERE config_key = 'openai__text-embedding-3-small__1536' AND input_mode = 'contextual'",
+          "description": "Monoton ve set-centered mesafe dönüşümlerini aynı referans embedding üzerinde karşılaştırır.",
+          "tables_used": [
+            "output/semantic-geometry/full/summary.csv"
+          ],
+          "filters": [
+            "config_key = openai small/1536",
+            "input_mode = contextual"
+          ],
+          "metric_definitions": [
+            "unstructured_score = 1 when nonsense remains one cluster"
+          ],
+          "executed_at": "2026-07-10T00:00:00+03:00"
+        }
+      },
+      "encodings": {
+        "x": {
+          "field": "geometry_method",
+          "type": "nominal",
+          "label": "Geometri"
+        },
+        "y": {
+          "field": "robust_score",
+          "type": "quantitative",
+          "label": "Robust skor",
+          "format": "number"
+        },
+        "color": {
+          "field": "nonsense_status",
+          "type": "nominal"
+        }
+      },
+      "options": {
+        "orientation": "vertical",
+        "grouping": "grouped"
+      },
+      "valueFormat": "number",
+      "layout": "full"
+    }
+  ],
+  "tables": [
+    {
+      "id": "prompt_table",
+      "title": "Strict AI açıklama sözleşmesi — üç tekrar",
+      "subtitle": "Her tekrarda 16 set ve 322 element satırı",
+      "dataset": "prompt_completeness",
+      "source": {
+        "id": "prompt_contract",
+        "label": "Strict AI açıklama sözleşmesi",
+        "path": "output/semantic-geometry/ai-context/descriptions-all-complete.json",
+        "query": {
+          "engine": "duckdb",
+          "language": "sql",
+          "sql": "SELECT * FROM read_json_auto(['output/semantic-geometry/ai-context/descriptions-all-complete.json','output/semantic-geometry/ai-context/descriptions-all-complete-r2.json','output/semantic-geometry/ai-context/descriptions-all-complete-r3.json'])",
+          "description": "Üç tam prompt tekrarında exact coverage, non-empty descriptions ve neutral unknown koşullarını denetler.",
+          "tables_used": [
+            "output/semantic-geometry/ai-context/descriptions-all-complete.json",
+            "output/semantic-geometry/ai-context/descriptions-all-complete-r2.json",
+            "output/semantic-geometry/ai-context/descriptions-all-complete-r3.json"
+          ],
+          "filters": [
+            "16 datasets per replicate",
+            "unknown/noise labels must use the neutral description"
+          ],
+          "metric_definitions": [
+            "empty_descriptions and non_neutral_unknowns must both equal zero"
+          ],
+          "executed_at": "2026-07-10T00:00:00+03:00"
+        }
+      },
+      "defaultSort": {
+        "field": "replicate",
+        "direction": "asc"
+      },
+      "columns": [
+        {
+          "field": "replicate",
+          "label": "Tekrar",
+          "format": "number"
+        },
+        {
+          "field": "dataset_count",
+          "label": "Set",
+          "format": "number"
+        },
+        {
+          "field": "term_count",
+          "label": "Element",
+          "format": "number"
+        },
+        {
+          "field": "empty_descriptions",
+          "label": "Boş açıklama",
+          "format": "number"
+        },
+        {
+          "field": "non_neutral_unknowns",
+          "label": "Uydurulmuş unknown",
+          "format": "number"
+        }
+      ],
+      "layout": "full"
+    }
+  ],
+  "sources": [
+    {
+      "id": "provider_replicates",
+      "label": "Üç üretim-context sağlayıcı tekrarı",
+      "path": "output/semantic-geometry/production-core-r3/summary.csv",
+      "query": {
+        "engine": "duckdb",
+        "language": "sql",
+        "sql": "WITH reps AS (SELECT 'replicate_1' replicate, * FROM read_csv_auto('output/semantic-geometry/production-threshold-sweep/summary.csv') WHERE cluster_min_silhouette = 0.08 UNION ALL SELECT 'replicate_2', * FROM read_csv_auto('output/semantic-geometry/production-threshold-r2/summary.csv') WHERE cluster_min_silhouette = 0.08 UNION ALL SELECT 'replicate_3', * FROM read_csv_auto('output/semantic-geometry/production-core-r3/summary.csv') WHERE cluster_min_silhouette = 0.08) SELECT config_key, avg(robust_score) mean_robust, min(robust_score) worst_replicate, avg(mean_pair_auc) mean_pair_auc, avg(mean_adjusted_rand) mean_adjusted_rand FROM reps GROUP BY config_key",
+        "description": "Üç bağımsız strict interpret_seed koşusunda finalist sağlayıcıları karşılaştırır.",
+        "tables_used": [
+          "output/semantic-geometry/production-threshold-sweep/summary.csv",
+          "output/semantic-geometry/production-threshold-r2/summary.csv",
+          "output/semantic-geometry/production-core-r3/summary.csv"
+        ],
+        "filters": [
+          "cluster_min_silhouette = 0.08",
+          "five finalist configurations"
+        ],
+        "metric_definitions": [
+          "robust_score = 0.65 * mean_overall + 0.25 * worst_overall + 0.10 * unstructured_score",
+          "replicate_robustness = 0.60 * mean_robust + 0.30 * worst_replicate + 0.10 * nonsense_pass"
+        ],
+        "executed_at": "2026-07-10T00:00:00+03:00"
+      }
+    },
+    {
+      "id": "production_threshold",
+      "label": "Üretim küme güven eşiği taraması",
+      "path": "output/semantic-geometry/production-threshold-sweep/summary.csv",
+      "query": {
+        "engine": "duckdb",
+        "language": "sql",
+        "sql": "SELECT cluster_min_silhouette, avg(robust_score) mean_robust, avg(mean_adjusted_rand) mean_ari, avg(unstructured_score) mean_noise_pass FROM read_csv_auto('output/semantic-geometry/production-threshold-sweep/summary.csv') WHERE unstructured_cluster_count IS NOT NULL GROUP BY cluster_min_silhouette ORDER BY cluster_min_silhouette",
+        "description": "Gerçek üretim açıklamalarında 0.06-0.15 silhouette eşiklerini karşılaştırır.",
+        "tables_used": [
+          "output/semantic-geometry/production-threshold-sweep/summary.csv"
+        ],
+        "filters": [
+          "full-coverage configurations only"
+        ],
+        "metric_definitions": [
+          "mean_noise_pass = average unstructured control score"
+        ],
+        "executed_at": "2026-07-10T00:00:00+03:00"
+      }
+    },
+    {
+      "id": "distance_grid",
+      "label": "Mesafe dönüşümü matrisi",
+      "path": "output/semantic-geometry/full/summary.csv",
+      "query": {
+        "engine": "duckdb",
+        "language": "sql",
+        "sql": "SELECT * FROM read_csv_auto('output/semantic-geometry/full/summary.csv') WHERE config_key = 'openai__text-embedding-3-small__1536' AND input_mode = 'contextual'",
+        "description": "Monoton ve set-centered mesafe dönüşümlerini aynı referans embedding üzerinde karşılaştırır.",
+        "tables_used": [
+          "output/semantic-geometry/full/summary.csv"
+        ],
+        "filters": [
+          "config_key = openai small/1536",
+          "input_mode = contextual"
+        ],
+        "metric_definitions": [
+          "unstructured_score = 1 when nonsense remains one cluster"
+        ],
+        "executed_at": "2026-07-10T00:00:00+03:00"
+      }
+    },
+    {
+      "id": "prompt_contract",
+      "label": "Strict AI açıklama sözleşmesi",
+      "path": "output/semantic-geometry/ai-context/descriptions-all-complete.json",
+      "query": {
+        "engine": "duckdb",
+        "language": "sql",
+        "sql": "SELECT * FROM read_json_auto(['output/semantic-geometry/ai-context/descriptions-all-complete.json','output/semantic-geometry/ai-context/descriptions-all-complete-r2.json','output/semantic-geometry/ai-context/descriptions-all-complete-r3.json'])",
+        "description": "Üç tam prompt tekrarında exact coverage, non-empty descriptions ve neutral unknown koşullarını denetler.",
+        "tables_used": [
+          "output/semantic-geometry/ai-context/descriptions-all-complete.json",
+          "output/semantic-geometry/ai-context/descriptions-all-complete-r2.json",
+          "output/semantic-geometry/ai-context/descriptions-all-complete-r3.json"
+        ],
+        "filters": [
+          "16 datasets per replicate",
+          "unknown/noise labels must use the neutral description"
+        ],
+        "metric_definitions": [
+          "empty_descriptions and non_neutral_unknowns must both equal zero"
+        ],
+        "executed_at": "2026-07-10T00:00:00+03:00"
+      }
+    }
+  ]
+}

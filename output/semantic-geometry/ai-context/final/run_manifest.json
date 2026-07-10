@@ -1,0 +1,156 @@
+{
+  "generated_at": "2026-07-10T07:43:24.993269+00:00",
+  "profile": "core",
+  "providers": [
+    "openai",
+    "cohere"
+  ],
+  "geometry_methods": [
+    "centered_angular"
+  ],
+  "cluster_thresholds": [
+    0.1
+  ],
+  "feature_study": false,
+  "ai_context_file": "output/semantic-geometry/ai-context/descriptions-final.json",
+  "dataset_count": 8,
+  "datasets": [
+    {
+      "name": "animals_en",
+      "family": "animals",
+      "language": "en",
+      "size": 24,
+      "input_modes": [
+        "ai_contextual"
+      ],
+      "expected_structure": true,
+      "notes": "Balanced English animal subgroups with taxonomic and habitat signals."
+    },
+    {
+      "name": "animals_tr",
+      "family": "animals",
+      "language": "tr",
+      "size": 24,
+      "input_modes": [
+        "ai_contextual"
+      ],
+      "expected_structure": true,
+      "notes": "Turkish translation of the English animal structure."
+    },
+    {
+      "name": "plants_tr",
+      "family": "plants",
+      "language": "tr",
+      "size": 20,
+      "input_modes": [
+        "ai_contextual"
+      ],
+      "expected_structure": true,
+      "notes": ""
+    },
+    {
+      "name": "living_things_multilingual",
+      "family": "living_things",
+      "language": "mixed",
+      "size": 24,
+      "input_modes": [
+        "ai_contextual"
+      ],
+      "expected_structure": true,
+      "notes": "English, Turkish, Spanish, German, and French labels mixed in one map."
+    },
+    {
+      "name": "public_figures_us_tr_mixed",
+      "family": "public_figures",
+      "language": "mixed",
+      "size": 24,
+      "input_modes": [
+        "ai_contextual"
+      ],
+      "expected_structure": true,
+      "notes": "Domain should dominate country and language."
+    },
+    {
+      "name": "historic_events_global_en",
+      "family": "historic_events",
+      "language": "en",
+      "size": 24,
+      "input_modes": [
+        "ai_contextual"
+      ],
+      "expected_structure": true,
+      "notes": ""
+    },
+    {
+      "name": "ambiguous_animals_en",
+      "family": "adversarial",
+      "language": "en",
+      "size": 16,
+      "input_modes": [
+        "ai_contextual"
+      ],
+      "expected_structure": true,
+      "notes": "Bare labels contain strong non-animal senses; descriptions disambiguate them."
+    },
+    {
+      "name": "nonsense_flat",
+      "family": "nonsense",
+      "language": "synthetic",
+      "size": 16,
+      "input_modes": [
+        "ai_contextual"
+      ],
+      "expected_structure": false,
+      "notes": "Invented tokens should not produce a confident multi-cluster story."
+    }
+  ],
+  "configs": [
+    {
+      "provider": "openai",
+      "model": "text-embedding-3-small",
+      "dimensions": 1536,
+      "input_type": "",
+      "languages": [],
+      "key": "openai__text-embedding-3-small__1536"
+    },
+    {
+      "provider": "openai",
+      "model": "text-embedding-3-large",
+      "dimensions": 1024,
+      "input_type": "",
+      "languages": [],
+      "key": "openai__text-embedding-3-large__1024"
+    },
+    {
+      "provider": "openai",
+      "model": "text-embedding-3-large",
+      "dimensions": 3072,
+      "input_type": "",
+      "languages": [],
+      "key": "openai__text-embedding-3-large__3072"
+    },
+    {
+      "provider": "cohere",
+      "model": "embed-v4.0",
+      "dimensions": 1024,
+      "input_type": "clustering",
+      "languages": [],
+      "key": "cohere__embed-v4.0__1024__clustering"
+    },
+    {
+      "provider": "cohere",
+      "model": "embed-multilingual-v3.0",
+      "dimensions": 1024,
+      "input_type": "clustering",
+      "languages": [],
+      "key": "cohere__embed-multilingual-v3.0__1024__clustering"
+    }
+  ],
+  "row_count": 40,
+  "official_sources": [
+    "https://developers.openai.com/api/reference/resources/embeddings",
+    "https://developers.openai.com/api/docs/models/text-embedding-3-large",
+    "https://docs.cohere.com/docs/cohere-embed",
+    "https://docs.cohere.com/v1/docs/embeddings"
+  ]
+}

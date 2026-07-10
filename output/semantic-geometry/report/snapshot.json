@@ -1,0 +1,247 @@
+{
+  "version": 1,
+  "generatedAt": "2026-07-10T08:40:31.003877+00:00",
+  "status": "ready",
+  "datasets": {
+    "headline": [
+      {
+        "dataset_count": 16,
+        "config_count": 25,
+        "prompt_replicates": 3,
+        "winner_replicate_robustness": 0.8030158111040581,
+        "cluster_threshold": 0.08
+      }
+    ],
+    "provider_leaderboard": [
+      {
+        "rank": 1,
+        "config": "cohere · embed-multilingual-v3.0 · 1024 · clustering",
+        "replicate_count": 3,
+        "replicate_robustness": 0.803016,
+        "mean_robust": 0.787628,
+        "worst_replicate": 0.768129,
+        "robust_std": 0.018469,
+        "mean_pair_auc": 0.91789,
+        "mean_adjusted_rand": 0.648747,
+        "mean_neighbor_preservation": 0.619969,
+        "worst_dataset": 0.62017,
+        "nonsense_pass": 1.0
+      },
+      {
+        "rank": 2,
+        "config": "openai · text-embedding-3-large · 1024",
+        "replicate_count": 3,
+        "replicate_robustness": 0.793884,
+        "mean_robust": 0.772445,
+        "worst_replicate": 0.768057,
+        "robust_std": 0.007581,
+        "mean_pair_auc": 0.915607,
+        "mean_adjusted_rand": 0.66929,
+        "mean_neighbor_preservation": 0.650895,
+        "worst_dataset": 0.566627,
+        "nonsense_pass": 1.0
+      },
+      {
+        "rank": 3,
+        "config": "openai · text-embedding-3-small · 1536",
+        "replicate_count": 3,
+        "replicate_robustness": 0.790594,
+        "mean_robust": 0.768913,
+        "worst_replicate": 0.764154,
+        "robust_std": 0.005401,
+        "mean_pair_auc": 0.909041,
+        "mean_adjusted_rand": 0.646331,
+        "mean_neighbor_preservation": 0.643333,
+        "worst_dataset": 0.569348,
+        "nonsense_pass": 1.0
+      },
+      {
+        "rank": 4,
+        "config": "openai · text-embedding-3-large · 3072",
+        "replicate_count": 3,
+        "replicate_robustness": 0.78861,
+        "mean_robust": 0.769237,
+        "worst_replicate": 0.756891,
+        "robust_std": 0.011739,
+        "mean_pair_auc": 0.912392,
+        "mean_adjusted_rand": 0.65131,
+        "mean_neighbor_preservation": 0.662037,
+        "worst_dataset": 0.552032,
+        "nonsense_pass": 1.0
+      },
+      {
+        "rank": 5,
+        "config": "cohere · embed-v4.0 · 1024 · clustering",
+        "replicate_count": 3,
+        "replicate_robustness": 0.772026,
+        "mean_robust": 0.753137,
+        "worst_replicate": 0.733813,
+        "robust_std": 0.017819,
+        "mean_pair_auc": 0.896579,
+        "mean_adjusted_rand": 0.572526,
+        "mean_neighbor_preservation": 0.617284,
+        "worst_dataset": 0.570518,
+        "nonsense_pass": 1.0
+      }
+    ],
+    "threshold_sweep": [
+      {
+        "cluster_min_silhouette": 0.06,
+        "configuration_count": 23,
+        "mean_robust": 0.688549,
+        "best_robust": 0.771286,
+        "mean_ari": 0.626715,
+        "mean_noise_pass": 0.217391,
+        "false_cluster_configs": 18
+      },
+      {
+        "cluster_min_silhouette": 0.08,
+        "configuration_count": 23,
+        "mean_robust": 0.754638,
+        "best_robust": 0.771601,
+        "mean_ari": 0.600628,
+        "mean_noise_pass": 0.956522,
+        "false_cluster_configs": 1
+      },
+      {
+        "cluster_min_silhouette": 0.1,
+        "configuration_count": 23,
+        "mean_robust": 0.729866,
+        "best_robust": 0.762908,
+        "mean_ari": 0.422673,
+        "mean_noise_pass": 1.0,
+        "false_cluster_configs": 0
+      },
+      {
+        "cluster_min_silhouette": 0.12,
+        "configuration_count": 23,
+        "mean_robust": 0.7146,
+        "best_robust": 0.742572,
+        "mean_ari": 0.30634,
+        "mean_noise_pass": 1.0,
+        "false_cluster_configs": 0
+      },
+      {
+        "cluster_min_silhouette": 0.15,
+        "configuration_count": 23,
+        "mean_robust": 0.701382,
+        "best_robust": 0.722592,
+        "mean_ari": 0.199682,
+        "mean_noise_pass": 1.0,
+        "false_cluster_configs": 0
+      }
+    ],
+    "distance_variants": [
+      {
+        "geometry_method": "centered_angular",
+        "robust_score": 0.908835,
+        "mean_overall": 0.92206,
+        "mean_pair_auc": 0.996297,
+        "mean_adjusted_rand": 0.988034,
+        "mean_neighbor_preservation": 0.720185,
+        "mean_projection_stress": 0.354386,
+        "unstructured_score": 1.0,
+        "unstructured_cluster_count": 1.0,
+        "nonsense_status": "Nonsense: one cluster"
+      },
+      {
+        "geometry_method": "centered_log10",
+        "robust_score": 0.90661,
+        "mean_overall": 0.917391,
+        "mean_pair_auc": 0.996297,
+        "mean_adjusted_rand": 0.988034,
+        "mean_neighbor_preservation": 0.728241,
+        "mean_projection_stress": 0.398897,
+        "unstructured_score": 1.0,
+        "unstructured_cluster_count": 1.0,
+        "nonsense_status": "Nonsense: one cluster"
+      },
+      {
+        "geometry_method": "raw_cosine",
+        "robust_score": 0.89514,
+        "mean_overall": 0.914543,
+        "mean_pair_auc": 0.980999,
+        "mean_adjusted_rand": 0.935432,
+        "mean_neighbor_preservation": 0.70287,
+        "mean_projection_stress": 0.299081,
+        "unstructured_score": 1.0,
+        "unstructured_cluster_count": 1.0,
+        "nonsense_status": "Nonsense: one cluster"
+      },
+      {
+        "geometry_method": "raw_angular",
+        "robust_score": 0.887026,
+        "mean_overall": 0.905531,
+        "mean_pair_auc": 0.980999,
+        "mean_adjusted_rand": 0.935432,
+        "mean_neighbor_preservation": 0.702222,
+        "mean_projection_stress": 0.36613,
+        "unstructured_score": 1.0,
+        "unstructured_cluster_count": 1.0,
+        "nonsense_status": "Nonsense: one cluster"
+      },
+      {
+        "geometry_method": "raw_euclidean",
+        "robust_score": 0.884584,
+        "mean_overall": 0.903438,
+        "mean_pair_auc": 0.980999,
+        "mean_adjusted_rand": 0.935432,
+        "mean_neighbor_preservation": 0.698796,
+        "mean_projection_stress": 0.376449,
+        "unstructured_score": 1.0,
+        "unstructured_cluster_count": 1.0,
+        "nonsense_status": "Nonsense: one cluster"
+      },
+      {
+        "geometry_method": "centered_squared",
+        "robust_score": 0.817227,
+        "mean_overall": 0.932896,
+        "mean_pair_auc": 0.996297,
+        "mean_adjusted_rand": 0.988034,
+        "mean_neighbor_preservation": 0.688889,
+        "mean_projection_stress": 0.222224,
+        "unstructured_score": 0.0,
+        "unstructured_cluster_count": 6.0,
+        "nonsense_status": "Nonsense: false clusters"
+      },
+      {
+        "geometry_method": "centered_cosine",
+        "robust_score": 0.812325,
+        "mean_overall": 0.926233,
+        "mean_pair_auc": 0.996297,
+        "mean_adjusted_rand": 0.988034,
+        "mean_neighbor_preservation": 0.708426,
+        "mean_projection_stress": 0.304194,
+        "unstructured_score": 0.0,
+        "unstructured_cluster_count": 6.0,
+        "nonsense_status": "Nonsense: false clusters"
+      }
+    ],
+    "prompt_completeness": [
+      {
+        "replicate": 1,
+        "dataset_count": 16,
+        "term_count": 322,
+        "empty_descriptions": 0,
+        "non_neutral_unknowns": 0,
+        "source_path": "output/semantic-geometry/ai-context/descriptions-all-complete.json"
+      },
+      {
+        "replicate": 2,
+        "dataset_count": 16,
+        "term_count": 322,
+        "empty_descriptions": 0,
+        "non_neutral_unknowns": 0,
+        "source_path": "output/semantic-geometry/ai-context/descriptions-all-complete-r2.json"
+      },
+      {
+        "replicate": 3,
+        "dataset_count": 16,
+        "term_count": 322,
+        "empty_descriptions": 0,
+        "non_neutral_unknowns": 0,
+        "source_path": "output/semantic-geometry/ai-context/descriptions-all-complete-r3.json"
+      }
+    ]
+  }
+}

@@ -1,0 +1,741 @@
+{
+  "generated_at": "2026-07-10T07:29:30.480003+00:00",
+  "datasets": {
+    "animals_en": {
+      "title": "Animal and cultural-symbol network (seed list preserved)",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "lion",
+          "description": "animal: large African/Asian big cat"
+        },
+        {
+          "label": "tiger",
+          "description": "animal: large striped Asian big cat"
+        },
+        {
+          "label": "wolf",
+          "description": "animal: medium-large social canid"
+        },
+        {
+          "label": "elephant",
+          "description": "animal: very large herbivorous proboscidean"
+        },
+        {
+          "label": "horse",
+          "description": "animal: domesticated large ungulate"
+        },
+        {
+          "label": "bear",
+          "description": "animal: large omnivorous ursid"
+        },
+        {
+          "label": "eagle",
+          "description": "animal: large raptorial bird of prey"
+        },
+        {
+          "label": "owl",
+          "description": "animal: nocturnal raptorial bird with silent flight"
+        },
+        {
+          "label": "sparrow",
+          "description": "animal: small common passerine bird"
+        },
+        {
+          "label": "penguin",
+          "description": "animal: flightless aquatic seabird"
+        },
+        {
+          "label": "flamingo",
+          "description": "animal: long-legged pink wading bird"
+        },
+        {
+          "label": "parrot",
+          "description": "animal: colorful vocalizing psittacine bird"
+        },
+        {
+          "label": "shark",
+          "description": "animal: large cartilaginous marine predator"
+        },
+        {
+          "label": "salmon",
+          "description": "animal: migratory anadromous fish"
+        },
+        {
+          "label": "octopus",
+          "description": "animal: cephalopod mollusk with eight arms"
+        },
+        {
+          "label": "jellyfish",
+          "description": "animal: gelatinous cnidarian with drifting medusa body"
+        },
+        {
+          "label": "seahorse",
+          "description": "animal: small upright-swimming syngnathid fish"
+        },
+        {
+          "label": "stingray",
+          "description": "animal: dorsoventrally flattened cartilaginous fish"
+        },
+        {
+          "label": "bee",
+          "description": "animal: social flying hymenopteran pollinator"
+        },
+        {
+          "label": "butterfly",
+          "description": "animal: diurnal colorful lepidopteran pollinator"
+        },
+        {
+          "label": "ant",
+          "description": "animal: social small wingless or winged hymenopteran"
+        },
+        {
+          "label": "spider",
+          "description": "animal: eight-legged arachnid predator"
+        },
+        {
+          "label": "beetle",
+          "description": "animal: hardened-elitra coleopteran insect"
+        },
+        {
+          "label": "snail",
+          "description": "animal: terrestrial or aquatic gastropod mollusk"
+        }
+      ]
+    },
+    "animals_tr": {
+      "title": "Turkish animal list — contextual semantic map",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "aslan",
+          "description": "animal:mammal large African/Asian felid"
+        },
+        {
+          "label": "kaplan",
+          "description": "animal:mammal large striped Asian felid"
+        },
+        {
+          "label": "kurt",
+          "description": "animal:mammal canid social hunter"
+        },
+        {
+          "label": "fil",
+          "description": "animal:mammal large proboscidean"
+        },
+        {
+          "label": "at",
+          "description": "animal:mammal domesticated ungulate"
+        },
+        {
+          "label": "ayı",
+          "description": "animal:mammal omnivorous ursid"
+        },
+        {
+          "label": "kartal",
+          "description": "animal:bird large diurnal raptor"
+        },
+        {
+          "label": "baykuş",
+          "description": "animal:bird nocturnal raptor"
+        },
+        {
+          "label": "serçe",
+          "description": "animal:bird small passerine"
+        },
+        {
+          "label": "penguen",
+          "description": "animal:bird flightless southern seabird"
+        },
+        {
+          "label": "flamingo",
+          "description": "animal:bird long-legged wading bird"
+        },
+        {
+          "label": "papağan",
+          "description": "animal:bird colorful vocal mimic"
+        },
+        {
+          "label": "köpekbalığı",
+          "description": "animal:fish large marine cartilaginous predator"
+        },
+        {
+          "label": "somon",
+          "description": "animal:fish migratory salmonid"
+        },
+        {
+          "label": "ahtapot",
+          "description": "animal:mollusc cephalopod eight-armed"
+        },
+        {
+          "label": "denizanası",
+          "description": "animal:cnidarian gelatinous planktonic"
+        },
+        {
+          "label": "denizatı",
+          "description": "animal:fish small bony seahorse"
+        },
+        {
+          "label": "vatoz",
+          "description": "animal:fish flat benthic ray"
+        },
+        {
+          "label": "arı",
+          "description": "animal:insect eusocial pollinator"
+        },
+        {
+          "label": "kelebek",
+          "description": "animal:insect lepidopteran colorful pollinator"
+        },
+        {
+          "label": "karınca",
+          "description": "animal:insect eusocial ground forager"
+        },
+        {
+          "label": "örümcek",
+          "description": "animal:arachnid web-building predator"
+        },
+        {
+          "label": "böcek",
+          "description": "unknown or coined term; meaning not established by this list"
+        },
+        {
+          "label": "salyangoz",
+          "description": "animal:mollusc gastropod slow-shelled"
+        }
+      ]
+    },
+    "plants_tr": {
+      "title": "Turkish plants — trees, flowers, grains, herbs",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "meşe",
+          "description": "plant: deciduous oak tree"
+        },
+        {
+          "label": "çam",
+          "description": "plant: evergreen pine tree"
+        },
+        {
+          "label": "akçaağaç",
+          "description": "plant: maple tree"
+        },
+        {
+          "label": "huş",
+          "description": "plant: birch tree"
+        },
+        {
+          "label": "söğüt",
+          "description": "plant: willow tree"
+        },
+        {
+          "label": "gül",
+          "description": "plant: ornamental rose shrub"
+        },
+        {
+          "label": "lale",
+          "description": "plant: bulbous tulip flower"
+        },
+        {
+          "label": "papatya",
+          "description": "plant: daisy-like chamomile flower"
+        },
+        {
+          "label": "orkide",
+          "description": "plant: orchid epiphytic/terrestrial flower"
+        },
+        {
+          "label": "zambak",
+          "description": "plant: lily-family bloom (lily)</description_type_error"
+        },
+        {
+          "label": "buğday",
+          "description": "crop: cereal wheat grain"
+        },
+        {
+          "label": "mısır",
+          "description": "crop: maize/corn grain"
+        },
+        {
+          "label": "pirinç",
+          "description": "crop: rice paddy grain"
+        },
+        {
+          "label": "arpa",
+          "description": "crop: barley cereal grain"
+        },
+        {
+          "label": "yulaf",
+          "description": "crop: oat cereal grain"
+        },
+        {
+          "label": "fesleğen",
+          "description": "plant: basil culinary herb"
+        },
+        {
+          "label": "nane",
+          "description": "plant: mint culinary herb"
+        },
+        {
+          "label": "biberiye",
+          "description": "plant: rosemary aromatic shrub herb"
+        },
+        {
+          "label": "kekik",
+          "description": "plant: thyme small-leaved herb"
+        },
+        {
+          "label": "adaçayı",
+          "description": "plant: sage aromatic shrub herb"
+        }
+      ]
+    },
+    "living_things_multilingual": {
+      "title": "Multilingual fauna & flora cluster",
+      "relationship_mode": "balanced",
+      "terms": [
+        {
+          "label": "lion",
+          "description": "animal big-cat; apex predator"
+        },
+        {
+          "label": "kaplan",
+          "description": "animal big-cat; Turkish word for tiger"
+        },
+        {
+          "label": "águila",
+          "description": "animal bird; Spanish word for eagle"
+        },
+        {
+          "label": "Eule",
+          "description": "animal bird; German word for owl"
+        },
+        {
+          "label": "requin",
+          "description": "animal fish; French word for shark"
+        },
+        {
+          "label": "somon",
+          "description": "animal fish; Romanian/Turkish word for salmon"
+        },
+        {
+          "label": "abeja",
+          "description": "animal insect; Spanish word for bee"
+        },
+        {
+          "label": "kelebek",
+          "description": "animal insect; Turkish word for butterfly"
+        },
+        {
+          "label": "horse",
+          "description": "animal mammal; domesticated equine"
+        },
+        {
+          "label": "ahtapot",
+          "description": "animal mollusc; Turkish word for octopus"
+        },
+        {
+          "label": "perroquet",
+          "description": "animal bird; French word for parrot"
+        },
+        {
+          "label": "Schnecke",
+          "description": "animal mollusc; German word for snail"
+        },
+        {
+          "label": "oak",
+          "description": "plant tree; temperate hardwood"
+        },
+        {
+          "label": "çam",
+          "description": "plant tree; Turkish word for pine"
+        },
+        {
+          "label": "rosa",
+          "description": "plant flower; Spanish/Latin word for rose"
+        },
+        {
+          "label": "Tulpe",
+          "description": "plant flower; German word for tulip"
+        },
+        {
+          "label": "blé",
+          "description": "plant crop; French word for wheat"
+        },
+        {
+          "label": "pirinç",
+          "description": "plant crop; Turkish word for rice"
+        },
+        {
+          "label": "albahaca",
+          "description": "plant herb; Spanish word for basil"
+        },
+        {
+          "label": "nane",
+          "description": "plant herb; Turkish word for mint"
+        },
+        {
+          "label": "willow",
+          "description": "plant tree; temperate flexible wood"
+        },
+        {
+          "label": "orkide",
+          "description": "plant flower; Turkish word for orchid"
+        },
+        {
+          "label": "Gerste",
+          "description": "plant crop; German word for barley"
+        },
+        {
+          "label": "sauge",
+          "description": "plant herb; French word for sage"
+        }
+      ]
+    },
+    "public_figures_us_tr_mixed": {
+      "title": "Notable figures (US & Turkey; global scientists, artists, athletes, leaders)",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "Abraham Lincoln",
+          "description": "person — US president; moral leadership and abolition association"
+        },
+        {
+          "label": "Franklin D. Roosevelt",
+          "description": "person — US president; wartime leadership and social policy association"
+        },
+        {
+          "label": "Ruth Bader Ginsburg",
+          "description": "person — US jurist; gender-equality jurisprudence association"
+        },
+        {
+          "label": "Mustafa Kemal Atatürk",
+          "description": "person — Turkish statesman; secular modernization association"
+        },
+        {
+          "label": "İsmet İnönü",
+          "description": "person — Turkish statesman; early republican governance association"
+        },
+        {
+          "label": "Bülent Ecevit",
+          "description": "person — Turkish politician; social-democratic leadership association"
+        },
+        {
+          "label": "Grace Hopper",
+          "description": "person — computer scientist; programming languages and compiler innovation association"
+        },
+        {
+          "label": "Katherine Johnson",
+          "description": "person — mathematician; orbital navigation and computational accuracy association"
+        },
+        {
+          "label": "George Washington Carver",
+          "description": "person — agricultural scientist; crop-innovation and sustainability association"
+        },
+        {
+          "label": "Cahit Arf",
+          "description": "person — mathematician; algebraic structures and theorem association"
+        },
+        {
+          "label": "Aziz Sancar",
+          "description": "person — biochemist; DNA repair mechanism research association"
+        },
+        {
+          "label": "Canan Dağdeviren",
+          "description": "person — materials scientist; bio-integrated devices association"
+        },
+        {
+          "label": "Maya Angelou",
+          "description": "person — poet and memoirist; civil-rights and voice association"
+        },
+        {
+          "label": "Georgia O'Keeffe",
+          "description": "person — visual artist; modernist landscapes and abstraction association"
+        },
+        {
+          "label": "Louis Armstrong",
+          "description": "person — musician; jazz innovation and cultural influence association"
+        },
+        {
+          "label": "Yaşar Kemal",
+          "description": "person — novelist; social realism and Anatolian narrative association"
+        },
+        {
+          "label": "Nâzım Hikmet",
+          "description": "person — poet; political lyricism and exile association"
+        },
+        {
+          "label": "Barış Manço",
+          "description": "person — musician; folk-rock and cross-generational popular culture association"
+        },
+        {
+          "label": "Jackie Robinson",
+          "description": "person — athlete; racial integration in sports association"
+        },
+        {
+          "label": "Billie Jean King",
+          "description": "person — athlete and activist; gender equity in sports association"
+        },
+        {
+          "label": "Michael Jordan",
+          "description": "person — athlete; competitive excellence and global sports icon association"
+        },
+        {
+          "label": "Naim Süleymanoğlu",
+          "description": "person — weightlifter; Olympic record-setting and national pride association"
+        },
+        {
+          "label": "Mete Gazoz",
+          "description": "person — archer; precision sport and Olympic achievement association"
+        },
+        {
+          "label": "Busenaz Sürmeneli",
+          "description": "person — boxer; Olympic gold and women's sport visibility association"
+        }
+      ]
+    },
+    "historic_events_global_en": {
+      "title": "Key political and technological turning points (global modern history)",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "Assassination of Archduke Franz Ferdinand",
+          "description": "event; assassination triggering World War I"
+        },
+        {
+          "label": "Battle of the Somme",
+          "description": "event; major World War I battle with mass casualties"
+        },
+        {
+          "label": "Armistice of 1918",
+          "description": "event; cessation of hostilities ending World War I combat"
+        },
+        {
+          "label": "Invasion of Poland",
+          "description": "event; German attack initiating World War II in Europe"
+        },
+        {
+          "label": "Battle of Stalingrad",
+          "description": "event; decisive Eastern Front engagement in World War II"
+        },
+        {
+          "label": "D-Day landings",
+          "description": "event; Allied amphibious invasion of Normandy in World War II"
+        },
+        {
+          "label": "American Revolution",
+          "description": "movement; colonial independence war forming the United States"
+        },
+        {
+          "label": "French Revolution",
+          "description": "movement; republican uprising overturning monarchy and feudal order"
+        },
+        {
+          "label": "Haitian Revolution",
+          "description": "movement; slave-led anti-colonial revolution establishing Haiti"
+        },
+        {
+          "label": "Russian Revolution",
+          "description": "movement; Bolshevik-led overthrow initiating Soviet rule"
+        },
+        {
+          "label": "Chinese Revolution",
+          "description": "movement; 20th-century political struggle leading to Communist rule"
+        },
+        {
+          "label": "Iranian Revolution",
+          "description": "movement; 1979 Islamic revolution replacing monarchy with theocracy"
+        },
+        {
+          "label": "Indian Independence",
+          "description": "event; decolonization achieving independence from British rule"
+        },
+        {
+          "label": "March on Washington",
+          "description": "event; mass civil rights demonstration in the United States"
+        },
+        {
+          "label": "Civil Rights Act of 1964",
+          "description": "legislation; U.S. federal law outlawing discrimination"
+        },
+        {
+          "label": "End of apartheid",
+          "description": "event; dismantling of institutionalized racial segregation in South Africa"
+        },
+        {
+          "label": "Ghanaian Independence",
+          "description": "event; first sub-Saharan African colony to gain postwar independence"
+        },
+        {
+          "label": "Women's suffrage in New Zealand",
+          "description": "reform; first national extension of full voting rights to women"
+        },
+        {
+          "label": "Gutenberg printing press",
+          "description": "technology; movable-type publishing innovation enabling wide print culture"
+        },
+        {
+          "label": "Darwin publishes On the Origin of Species",
+          "description": "publication; foundational work introducing evolutionary theory"
+        },
+        {
+          "label": "First powered flight",
+          "description": "innovation; controlled heavier-than-air powered aircraft flight"
+        },
+        {
+          "label": "Discovery of penicillin",
+          "description": "discovery; antibiotic breakthrough enabling bacterial infection treatment"
+        },
+        {
+          "label": "Apollo 11 Moon landing",
+          "description": "event; first human crewed lunar landing"
+        },
+        {
+          "label": "Birth of the World Wide Web",
+          "description": "innovation; creation of global hypertext information system"
+        }
+      ]
+    },
+    "ambiguous_animals_en": {
+      "title": "Animal name set — ambiguous common names across taxa",
+      "relationship_mode": "clustered",
+      "terms": [
+        {
+          "label": "bat",
+          "description": "animal mammal; nocturnal flying mammal (Chiroptera)"
+        },
+        {
+          "label": "mole",
+          "description": "animal mammal; subterranean insectivorous mammal (Talpidae)"
+        },
+        {
+          "label": "seal",
+          "description": "animal mammal; pinniped marine carnivoran"
+        },
+        {
+          "label": "jaguar",
+          "description": "animal mammal; large Neotropical felid (Panthera onca)"
+        },
+        {
+          "label": "crane",
+          "description": "animal bird; long-legged wading bird (Gruidae)"
+        },
+        {
+          "label": "turkey",
+          "description": "animal bird; large ground-dwelling galliform"
+        },
+        {
+          "label": "swift",
+          "description": "animal bird; aerial insectivore with long wings (Apodidae)"
+        },
+        {
+          "label": "kiwi",
+          "description": "animal bird; small flightless nocturnal ratite (Apteryx)"
+        },
+        {
+          "label": "bass",
+          "description": "animal fish; ray-finned freshwater or marine sport fish (Perciformes)"
+        },
+        {
+          "label": "ray",
+          "description": "animal fish; cartilaginous flattened marine fish (Batoidea)"
+        },
+        {
+          "label": "sole",
+          "description": "animal fish; flat demersal marine fish (Pleuronectidae or Soleidae)"
+        },
+        {
+          "label": "tang",
+          "description": "animal fish; reef-dwelling surgeonfish (Acanthuridae)"
+        },
+        {
+          "label": "python",
+          "description": "animal reptile; nonvenomous constricting snake (Pythonidae)"
+        },
+        {
+          "label": "cobra",
+          "description": "animal reptile; venomous hooded elapid snake (Elapidae)"
+        },
+        {
+          "label": "gecko",
+          "description": "animal reptile; small adhesive-toed lizard (Gekkonidae)"
+        },
+        {
+          "label": "monitor",
+          "description": "animal reptile; large varanid lizard (Varanidae)"
+        }
+      ]
+    },
+    "nonsense_flat": {
+      "title": "Zorfel–Siblings Lexicon",
+      "relationship_mode": "balanced",
+      "terms": [
+        {
+          "label": "zorfel",
+          "description": "constructed term; probable animate agent noun"
+        },
+        {
+          "label": "plimnax",
+          "description": "constructed term; possible artifact/tool noun"
+        },
+        {
+          "label": "qavito",
+          "description": "constructed term; probable location/place noun"
+        },
+        {
+          "label": "brundek",
+          "description": "constructed term; rugged or heavy object noun"
+        },
+        {
+          "label": "wexali",
+          "description": "constructed term; fluid or substance noun"
+        },
+        {
+          "label": "tromfip",
+          "description": "constructed term; small mechanical device noun"
+        },
+        {
+          "label": "yuldra",
+          "description": "constructed term; living organism or creature noun"
+        },
+        {
+          "label": "kespong",
+          "description": "constructed term; porous material or sponge-like noun"
+        },
+        {
+          "label": "navrix",
+          "description": "constructed term; vehicle or conveyance noun"
+        },
+        {
+          "label": "jophal",
+          "description": "constructed term; interpersonal role or title noun"
+        },
+        {
+          "label": "curnez",
+          "description": "constructed term; boundary or limit noun"
+        },
+        {
+          "label": "vaskim",
+          "description": "constructed term; crafted container or vessel noun"
+        },
+        {
+          "label": "drelpo",
+          "description": "constructed term; action/process verb"
+        },
+        {
+          "label": "huxari",
+          "description": "constructed term; energy or force noun"
+        },
+        {
+          "label": "bemqot",
+          "description": "constructed term; edible item or food noun"
+        },
+        {
+          "label": "sivlup",
+          "description": "constructed term; thin elongated object or tool noun"
+        }
+      ]
+    }
+  }
+}
