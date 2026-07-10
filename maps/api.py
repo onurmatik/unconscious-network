@@ -1,11 +1,13 @@
 from uuid import UUID
 
 from django.shortcuts import get_object_or_404
+from django.urls import reverse
 from ninja import NinjaAPI, Schema
 from ninja.errors import HttpError
 from pydantic import Field
 
-from .models import ConceptMap, ConceptMapVersion
+from .jobs import enqueue_map_generation_job
+from .models import ConceptMap, ConceptMapVersion, MapGenerationJob
 from .services import (
     DEFAULT_RELATIONSHIP_MODE,
     GraphInputError,
@@ -54,6 +56,17 @@ class DraftTitleIn(Schema):
     title: str
 
 
+class MapGenerationIn(Schema):
+    seed: str = ""
+    anchor: str = ""
+
+
+class DraftGenerationIn(Schema):
+    items: str = ""
+    anchor: str = ""
+    expand: bool = False
+
+
 api = NinjaAPI(title="Unconscious Network Atlas API")
 
 
@@ -96,6 +109,77 @@ def _items_from_set_entries(sets: list[MapSetIn]) -> str:
 
 def _has_set_entries(sets: list[MapSetIn]) -> bool:
     return any((item.label or item.items).strip() for item in sets or [])
+
+
+def _job_payload(job: MapGenerationJob, request_user) -> dict:
+    payload = {
+        "id": str(job.id),
+        "operation": job.operation,
+        "status": job.status,
+        "progress": job.progress,
+        "message": job.message,
+        "error": job.error,
+        "status_url": f"/api/map-generation-jobs/{job.id}/",
+        "redirect_url": "",
+        "result": None,
+    }
+    if job.status == MapGenerationJob.STATUS_SUCCEEDED and job.concept_map_id:
+        payload["redirect_url"] = reverse("maps:detail", args=[job.concept_map.public_id])
+        payload["result"] = draft_payload(job.concept_map, request_user)
+    return payload
+
+
+@api.post("/map-generation-jobs/")
+def start_map_generation(request, payload: MapGenerationIn):
+    _require_auth(request)
+    if not payload.seed.strip():
+        raise HttpError(400, "Enter a concept or concept list.")
+    job = MapGenerationJob.objects.create(
+        owner=request.user,
+        operation=MapGenerationJob.OPERATION_CREATE,
+        input_payload={"seed": payload.seed, "anchor": payload.anchor},
+    )
+    enqueue_map_generation_job(job.id)
+    return api.create_response(request, _job_payload(job, request.user), status=202)
+
+
+@api.post("/maps/{public_id}/draft/generation-jobs/")
+def start_draft_generation(request, public_id: UUID, payload: DraftGenerationIn):
+    _require_auth(request)
+    concept_map = _owned_map_or_403(public_id, request.user)
+    try:
+        parse_concepts(payload.items)
+    except GraphInputError as exc:
+        raise HttpError(400, str(exc))
+    if MapGenerationJob.objects.filter(
+        concept_map=concept_map,
+        status__in=(MapGenerationJob.STATUS_QUEUED, MapGenerationJob.STATUS_RUNNING),
+    ).exists():
+        raise HttpError(409, "This draft is already being regenerated.")
+    job = MapGenerationJob.objects.create(
+        owner=request.user,
+        concept_map=concept_map,
+        operation=MapGenerationJob.OPERATION_UPDATE,
+        input_payload={
+            "items": payload.items,
+            "anchor": payload.anchor,
+            "expand": payload.expand,
+        },
+    )
+    enqueue_map_generation_job(job.id)
+    return api.create_response(request, _job_payload(job, request.user), status=202)
+
+
+@api.get("/map-generation-jobs/{job_id}/")
+def get_map_generation_job(request, job_id: UUID):
+    _require_auth(request)
+    job = get_object_or_404(
+        MapGenerationJob.objects.select_related("concept_map", "concept_map__owner"),
+        id=job_id,
+    )
+    if job.owner_id != request.user.id:
+        raise HttpError(403, "Only the owner can view this generation job.")
+    return _job_payload(job, request.user)
 
 
 @api.post("/maps/")

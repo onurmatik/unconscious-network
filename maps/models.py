@@ -62,6 +62,59 @@ class ConceptMap(models.Model):
         return self.draft_updated_at > self.latest_published_version.published_at
 
 
+class MapGenerationJob(models.Model):
+    OPERATION_CREATE = "create"
+    OPERATION_UPDATE = "update"
+    OPERATION_CHOICES = (
+        (OPERATION_CREATE, "Create map"),
+        (OPERATION_UPDATE, "Update draft"),
+    )
+
+    STATUS_QUEUED = "queued"
+    STATUS_RUNNING = "running"
+    STATUS_SUCCEEDED = "succeeded"
+    STATUS_FAILED = "failed"
+    STATUS_CHOICES = (
+        (STATUS_QUEUED, "Queued"),
+        (STATUS_RUNNING, "Running"),
+        (STATUS_SUCCEEDED, "Succeeded"),
+        (STATUS_FAILED, "Failed"),
+    )
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="map_generation_jobs",
+    )
+    concept_map = models.ForeignKey(
+        ConceptMap,
+        on_delete=models.CASCADE,
+        related_name="generation_jobs",
+        null=True,
+        blank=True,
+    )
+    operation = models.CharField(max_length=12, choices=OPERATION_CHOICES)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_QUEUED)
+    progress = models.PositiveSmallIntegerField(default=0)
+    message = models.CharField(max_length=240, default="Waiting to start...")
+    input_payload = models.JSONField(default=dict)
+    error = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+        indexes = [
+            models.Index(fields=("owner", "status", "created_at")),
+        ]
+
+    def __str__(self):
+        return f"{self.get_operation_display()} ({self.status})"
+
+
 class ConceptMapVersion(models.Model):
     concept_map = models.ForeignKey(ConceptMap, on_delete=models.CASCADE, related_name="versions")
     version_number = models.PositiveIntegerField()

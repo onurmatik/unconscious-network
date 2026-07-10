@@ -204,6 +204,7 @@ if COHERE_EMBEDDING_INPUT_TYPE not in {'clustering', 'classification', 'search_d
     )
 COHERE_EMBEDDING_DIMENSIONS = env_optional_positive_int('COHERE_EMBEDDING_DIMENSIONS')
 OPENAI_EXPANSION_MODEL = os.environ.get('OPENAI_EXPANSION_MODEL', 'gpt-5-mini')
+MAP_GENERATION_WORKERS = env_optional_positive_int('MAP_GENERATION_WORKERS') or 2
 
 STRIPE_PUBLIC_KEY = os.environ.get('STRIPE_PUBLIC_KEY', '')
 STRIPE_SECRET_KEY = os.environ.get('STRIPE_SECRET_KEY', '')

@@ -2,7 +2,7 @@ import json
 import math
 import re
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, Callable
 
 from django.conf import settings
 from django.db import transaction
@@ -75,6 +75,14 @@ SET_COLOR_PALETTE = [
     "#F97316",
     "#84CC16",
 ]
+
+ProgressCallback = Callable[[int, str], None]
+
+
+def _report_progress(callback: ProgressCallback | None, progress: int, message: str) -> None:
+    if callback:
+        callback(progress, message)
+
 
 RELATIONSHIP_MODES = {
     "clustered": {
@@ -1384,6 +1392,7 @@ def generate_graph_payload(
     relationship_mode: str = DEFAULT_RELATIONSHIP_MODE,
     anchor: str = "",
     client: Any | None = None,
+    progress_callback: ProgressCallback | None = None,
 ) -> dict[str, Any]:
     user_terms = parse_concepts(raw_input)
     openai_client = client or _openai_client()
@@ -1391,6 +1400,7 @@ def generate_graph_payload(
     mode = normalize_relationship_mode(relationship_mode)
 
     if expand:
+        _report_progress(progress_callback, 15, "Expanding concepts with AI...")
         expansion = expand_concept_context(user_terms, client=openai_client)
         expanded_terms = expansion.expanded_terms
         user_terms = apply_descriptions(user_terms, expansion.descriptions_by_normalized_label)
@@ -1409,6 +1419,7 @@ def generate_graph_payload(
         input_mode=INPUT_MODE_CONCEPT_LIST,
         anchor=anchor,
         client=openai_client,
+        progress_callback=progress_callback,
     )
 
 
@@ -1426,6 +1437,7 @@ def generate_graph_payload_from_terms(
     anchor: str = "",
     client: Any | None = None,
     embedding_client: Any | None = None,
+    progress_callback: ProgressCallback | None = None,
 ) -> dict[str, Any]:
     terms = dedupe_terms(terms)
     validate_term_count(terms)
@@ -1439,6 +1451,7 @@ def generate_graph_payload_from_terms(
         embedding_client = (
             openai_client if embedding_config.provider == "openai" else _cohere_client()
         )
+    _report_progress(progress_callback, 38, "Generating semantic embeddings...")
     embeddings = embed_terms(
         terms,
         client=embedding_client,
@@ -1446,10 +1459,12 @@ def generate_graph_payload_from_terms(
     )
     if len(embeddings) != len(terms):
         raise GraphInputError("Embedding response did not match the concept count.")
+    _report_progress(progress_callback, 52, "Calculating semantic geometry...")
     geometry = semantic_geometry_for_embeddings(
         embeddings,
         [term.label for term in terms],
     )
+    _report_progress(progress_callback, 60, "Interpreting semantic clusters with AI...")
     cluster_interpretations = interpret_semantic_clusters(
         geometry,
         terms,
@@ -1457,6 +1472,7 @@ def generate_graph_payload_from_terms(
         raw_input=raw_input,
         client=openai_client,
     )
+    _report_progress(progress_callback, 72, "Building map relationships...")
 
     edge_records = build_edge_records(
         embeddings,
@@ -1474,6 +1490,7 @@ def generate_graph_payload_from_terms(
         edge_records,
         coordinates=coordinates,
     )
+    _report_progress(progress_callback, 78, "Applying the anchor lens...")
     anchor_metadata = apply_anchor_overlay(
         node_records,
         anchor=anchor,
@@ -1482,6 +1499,7 @@ def generate_graph_payload_from_terms(
         embedding_client=embedding_client,
         embedding_config=embedding_config,
     )
+    _report_progress(progress_callback, 86, "Preparing AI anchor suggestions...")
     anchor_suggestions = suggest_anchor_concepts(
         terms,
         raw_input=raw_input,
@@ -1534,6 +1552,8 @@ def generate_graph_payload_from_terms(
     if generation_source:
         model_metadata["generation_source"] = generation_source
     graph_json["meta"].update(model_metadata)
+
+    _report_progress(progress_callback, 94, "Saving the generated draft...")
 
     return {
         "title": normalize_title(title),
@@ -2211,9 +2231,14 @@ def normalize_title(title: str) -> str:
     return title[:180] if title else DEFAULT_TITLE
 
 
-@transaction.atomic
-def create_map_draft_from_seed(owner, *, seed: str, anchor: str = "") -> ConceptMap:
-    draft = generate_seed_draft(seed, anchor=anchor)
+def create_map_draft_from_seed(
+    owner,
+    *,
+    seed: str,
+    anchor: str = "",
+    progress_callback: ProgressCallback | None = None,
+) -> ConceptMap:
+    draft = generate_seed_draft(seed, anchor=anchor, progress_callback=progress_callback)
     return ConceptMap.objects.create(
         owner=owner,
         draft_title=draft["title"],
@@ -2227,9 +2252,16 @@ def create_map_draft_from_seed(owner, *, seed: str, anchor: str = "") -> Concept
     )
 
 
-def generate_seed_draft(seed: str, anchor: str = "", client: Any | None = None) -> dict[str, Any]:
+def generate_seed_draft(
+    seed: str,
+    anchor: str = "",
+    client: Any | None = None,
+    progress_callback: ProgressCallback | None = None,
+) -> dict[str, Any]:
     openai_client = client or _openai_client()
+    _report_progress(progress_callback, 12, "Interpreting the map seed with AI...")
     interpretation = interpret_seed(seed, client=openai_client)
+    _report_progress(progress_callback, 28, "Preparing concepts for the map...")
     source_input_count = (
         1
         if interpretation.input_mode == INPUT_MODE_SINGLE_CONCEPT
@@ -2248,6 +2280,7 @@ def generate_seed_draft(seed: str, anchor: str = "", client: Any | None = None) 
         generation_source="ai_seed",
         anchor=anchor,
         client=openai_client,
+        progress_callback=progress_callback,
     )
 
 
@@ -2340,7 +2373,6 @@ def update_map_draft_from_seed(concept_map: ConceptMap, *, seed: str, anchor: st
     return concept_map
 
 
-@transaction.atomic
 def update_map_draft_from_terms(
     concept_map: ConceptMap,
     *,
@@ -2348,6 +2380,7 @@ def update_map_draft_from_terms(
     relationship_mode: str = DEFAULT_RELATIONSHIP_MODE,
     expand_with_ai: bool = False,
     anchor: str | None = None,
+    progress_callback: ProgressCallback | None = None,
 ) -> ConceptMap:
     terms = dedupe_terms(terms)
     validate_term_count(terms)
@@ -2357,6 +2390,7 @@ def update_map_draft_from_terms(
     openai_client = _openai_client()
 
     if expand_with_ai and len(terms) < MAX_FINAL_CONCEPTS:
+        _report_progress(progress_callback, 12, "Expanding concepts with AI...")
         expansion = expand_concept_context(terms, client=openai_client)
         terms = apply_descriptions(terms, expansion.descriptions_by_normalized_label)
         before_count = len(terms)
@@ -2366,6 +2400,7 @@ def update_map_draft_from_terms(
         expanded_count = max(0, len(terms) - before_count)
 
     mode = normalize_relationship_mode(relationship_mode)
+    _report_progress(progress_callback, 26, "Describing concepts with AI...")
     title, described_terms = describe_terms_context(terms, relationship_mode=mode, client=openai_client)
     draft = generate_graph_payload_from_terms(
         described_terms,
@@ -2379,6 +2414,7 @@ def update_map_draft_from_terms(
         generation_source="draft_sidebar",
         anchor=_anchor_label_for_update(concept_map, anchor),
         client=openai_client,
+        progress_callback=progress_callback,
     )
     concept_map.draft_title = draft["title"]
     concept_map.draft_raw_input = draft["raw_input"]

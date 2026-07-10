@@ -8,7 +8,7 @@
     <h1 class="text-4xl font-semibold tracking-normal">Generate a semantic network</h1>
     <p class="mt-3 max-w-2xl text-ink/70">Enter a single concept or a concept list. Add one optional anchor to compare and rank relative closeness without changing the map shape.</p>
 
-    <form method="post" class="mt-8 space-y-6">
+    <form method="post" action="/api/map-generation-jobs/" class="mt-8 space-y-6" data-map-generation-form data-generation-url="/api/map-generation-jobs/">
       {% csrf_token %}
       <div>
         <label class="mb-2 block text-sm font-medium" for="seed">Map seed</label>
@@ -20,11 +20,24 @@
         <p class="mt-2 text-xs text-ink/50">The result keeps the same geometry and shows this anchor as an ordered color lens.</p>
       </div>
       <div class="flex flex-wrap gap-3">
-        <button class="inline-flex items-center gap-2 rounded bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-ink/90" type="submit">
+        <button class="inline-flex items-center gap-2 rounded bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-ink/90 disabled:cursor-not-allowed disabled:opacity-50" type="submit">
           <i data-lucide="sparkles"></i>
-          Generate Draft
+          <span data-generation-submit-label data-default-label="Generate Draft">Generate Draft</span>
         </button>
-        <a class="rounded border border-ink/15 bg-white px-4 py-2 text-sm font-medium hover:border-ink/35" href="{% url 'maps:index' %}">Cancel</a>
+        <a class="rounded border border-ink/15 bg-white px-4 py-2 text-sm font-medium hover:border-ink/35" href="{% url 'maps:index' %}" data-generation-cancel>Cancel</a>
+      </div>
+      <div class="hidden max-w-xl rounded border border-ink/10 bg-white p-4" data-generation-progress role="status" aria-live="polite">
+        <div class="flex items-center justify-between gap-4">
+          <div class="flex min-w-0 items-center gap-3">
+            <i data-lucide="loader-circle" data-generation-icon class="shrink-0 animate-spin text-moss motion-reduce:animate-none"></i>
+            <span class="truncate text-sm font-medium text-ink" data-generation-message>Waiting to start...</span>
+          </div>
+          <span class="shrink-0 text-xs font-semibold text-ink/45" data-generation-percent>0%</span>
+        </div>
+        <div class="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-ink/10" data-generation-track role="progressbar" aria-label="Map generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="h-full bg-moss transition-[width] duration-300 motion-reduce:transition-none" data-generation-bar style="width: 0%"></div>
+        </div>
+        <p class="mt-2.5 text-xs text-ink/55" data-generation-detail>You can keep this page open while the AI and geometry steps run.</p>
       </div>
     </form>
   </section>

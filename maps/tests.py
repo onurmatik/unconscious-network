@@ -1,16 +1,18 @@
 import json
 import math
 import re
+import time
 from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
-from django.test import Client, TestCase, override_settings
+from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import ConceptMap, ConceptMapVersion, MapOfDaySelection
+from .jobs import run_map_generation_job
+from .models import ConceptMap, ConceptMapVersion, MapGenerationJob, MapOfDaySelection
 from .services import (
     ConceptTerm,
     CLUSTER_LABEL_VERSION,
@@ -1207,6 +1209,95 @@ class MapApiTests(TestCase):
 
         self.assertEqual(response.status_code, 401)
 
+    @patch("maps.api.enqueue_map_generation_job")
+    def test_generation_job_api_queues_work_and_returns_polling_contract(self, enqueue_job):
+        self.client.force_login(self.owner)
+
+        response = self.client.post(
+            "/api/map-generation-jobs/",
+            data={"seed": "cat, dog, fish", "anchor": "freedom"},
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 202)
+        payload = response.json()
+        job = MapGenerationJob.objects.get(id=payload["id"])
+        self.assertEqual(job.status, MapGenerationJob.STATUS_QUEUED)
+        self.assertEqual(job.input_payload["anchor"], "freedom")
+        self.assertEqual(payload["progress"], 0)
+        self.assertEqual(payload["status_url"], f"/api/map-generation-jobs/{job.id}/")
+        self.assertIsNone(payload["result"])
+        enqueue_job.assert_called_once_with(job.id)
+
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_generation_worker_persists_progress_and_generated_draft(self, _client):
+        job = MapGenerationJob.objects.create(
+            owner=self.owner,
+            operation=MapGenerationJob.OPERATION_CREATE,
+            input_payload={"seed": "cat, dog, fish", "anchor": "freedom"},
+        )
+
+        run_map_generation_job(job.id)
+
+        job.refresh_from_db()
+        self.assertEqual(job.status, MapGenerationJob.STATUS_SUCCEEDED)
+        self.assertEqual(job.progress, 100)
+        self.assertEqual(job.message, "Draft ready.")
+        self.assertEqual(job.concept_map.owner, self.owner)
+        self.assertEqual(job.concept_map.draft_model_metadata["anchor"]["label"], "freedom")
+        self.assertIsNotNone(job.started_at)
+        self.assertIsNotNone(job.finished_at)
+
+        self.client.force_login(self.owner)
+        response = self.client.get(f"/api/map-generation-jobs/{job.id}/")
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["status"], "succeeded")
+        self.assertEqual(payload["result"]["public_id"], str(job.concept_map.public_id))
+        self.assertEqual(payload["redirect_url"], reverse("maps:detail", args=[job.concept_map.public_id]))
+
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_generation_worker_regenerates_existing_draft(self, _client):
+        concept_map = create_map_draft_from_seed(self.owner, seed="cat, dog, fish")
+        job = MapGenerationJob.objects.create(
+            owner=self.owner,
+            concept_map=concept_map,
+            operation=MapGenerationJob.OPERATION_UPDATE,
+            input_payload={"items": "cat\ndog\nhamster", "anchor": "freedom", "expand": False},
+        )
+
+        run_map_generation_job(job.id)
+
+        job.refresh_from_db()
+        concept_map.refresh_from_db()
+        self.assertEqual(job.status, MapGenerationJob.STATUS_SUCCEEDED)
+        self.assertEqual(
+            [node["label"] for node in concept_map.draft_graph_json["nodes"]],
+            ["cat", "dog", "hamster"],
+        )
+        self.assertEqual(concept_map.draft_model_metadata["anchor"]["label"], "freedom")
+
+    @patch("maps.api.enqueue_map_generation_job")
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_draft_generation_job_is_owner_scoped(self, _client, enqueue_job):
+        concept_map = create_map_draft_from_seed(self.owner, seed="cat, dog, fish")
+        self.client.force_login(self.owner)
+
+        response = self.client.post(
+            f"/api/maps/{concept_map.public_id}/draft/generation-jobs/",
+            data={"items": "cat\ndog\nhamster", "anchor": "freedom", "expand": False},
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 202)
+        job = MapGenerationJob.objects.get(id=response.json()["id"])
+        self.assertEqual(job.concept_map, concept_map)
+        enqueue_job.assert_called_once_with(job.id)
+
+        self.client.force_login(self.other)
+        forbidden = self.client.get(f"/api/map-generation-jobs/{job.id}/")
+        self.assertEqual(forbidden.status_code, 403)
+
     @patch("maps.services._openai_client", return_value=FakeOpenAI())
     def test_create_publish_fetch_list_and_fork(self, _client):
         self.client.force_login(self.owner)
@@ -1406,6 +1497,33 @@ class MapApiTests(TestCase):
 
 
 @override_settings(EMBEDDING_PROVIDER="openai")
+class MapGenerationBackgroundTests(TransactionTestCase):
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_ninja_start_endpoint_returns_before_background_job_completes(self, _client):
+        owner = User.objects.create_user(username="background-owner", password="test-pass")
+        self.client.force_login(owner)
+
+        response = self.client.post(
+            "/api/map-generation-jobs/",
+            data={"seed": "cat, dog, fish", "anchor": "freedom"},
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 202)
+        job = MapGenerationJob.objects.get(id=response.json()["id"])
+        deadline = time.monotonic() + 5
+        while job.status in {MapGenerationJob.STATUS_QUEUED, MapGenerationJob.STATUS_RUNNING}:
+            if time.monotonic() >= deadline:
+                self.fail("Background map generation did not finish in time.")
+            time.sleep(0.05)
+            job.refresh_from_db()
+
+        self.assertEqual(job.status, MapGenerationJob.STATUS_SUCCEEDED)
+        self.assertEqual(job.progress, 100)
+        self.assertIsNotNone(job.concept_map_id)
+
+
+@override_settings(EMBEDDING_PROVIDER="openai")
 class TemplateSmokeTests(TestCase):
     def setUp(self):
         self.owner = User.objects.create_user(username="owner", password="test-pass")
@@ -1424,11 +1542,15 @@ class TemplateSmokeTests(TestCase):
         self.assertContains(response, "Map of the Day")
         self.assertContains(response, "Start a semantic map")
         self.assertContains(response, 'name="seed"')
+        self.assertContains(response, 'data-map-generation-form')
+        self.assertContains(response, 'data-generation-url="/api/map-generation-jobs/"')
+        self.assertContains(response, 'data-generation-progress')
         self.assertContains(response, "Log in to edit")
         self.assertNotContains(response, "Fork")
         self.assertContains(response, "pairwise distances")
         self.assertNotContains(response, "data-edge-filter")
         self.assertContains(response, "maps/label-layout.js")
+        self.assertContains(response, "maps/generation.js")
         self.assertContains(response, "graph-label-leader")
         self.assertContains(response, 'id="featured-graph"')
         self.assertContains(response, 'data-node-popover')
@@ -1454,6 +1576,10 @@ class TemplateSmokeTests(TestCase):
         self.assertNotContains(response, 'name="title"')
         self.assertNotContains(response, 'name="expand"')
         self.assertNotContains(response, 'name="relationship_mode"')
+        self.assertContains(response, 'data-map-generation-form')
+        self.assertContains(response, 'data-generation-url="/api/map-generation-jobs/"')
+        self.assertContains(response, 'data-generation-progress')
+        self.assertContains(response, 'aria-live="polite"')
 
     def test_my_maps_requires_login(self):
         response = self.client.get(reverse("maps:my_maps"))
@@ -1510,6 +1636,8 @@ class TemplateSmokeTests(TestCase):
         self.assertContains(response, 'data-items-form')
         self.assertContains(response, 'data-remove-item-form')
         self.assertContains(response, 'data-draft-items-url')
+        self.assertContains(response, 'data-draft-generation-url')
+        self.assertContains(response, 'data-generation-progress')
         self.assertContains(response, 'data-node-popover')
         self.assertContains(response, 'data-graph-legend')
         self.assertContains(response, 'id="detail-graph-legend"')
