@@ -23,6 +23,7 @@ from .services import (
     publish_map,
     remove_map_draft_element,
     update_map_draft,
+    update_map_draft_clusters,
     update_map_draft_title,
     update_map_draft_from_seed,
     update_map_draft_from_terms,
@@ -54,6 +55,16 @@ class DraftItemsIn(Schema):
 
 class DraftTitleIn(Schema):
     title: str
+
+
+class DraftClusterIn(Schema):
+    id: int
+    label: str
+    member_ids: list[str] = Field(default_factory=list)
+
+
+class DraftClustersIn(Schema):
+    clusters: list[DraftClusterIn] = Field(default_factory=list)
 
 
 class MapGenerationIn(Schema):
@@ -249,6 +260,20 @@ def update_draft_title(request, public_id: UUID, payload: DraftTitleIn):
     _require_auth(request)
     concept_map = _owned_map_or_403(public_id, request.user)
     concept_map = update_map_draft_title(concept_map, title=payload.title)
+    return draft_payload(concept_map, request.user)
+
+
+@api.patch("/maps/{public_id}/draft/clusters/")
+def update_draft_clusters(request, public_id: UUID, payload: DraftClustersIn):
+    _require_auth(request)
+    concept_map = _owned_map_or_403(public_id, request.user)
+    try:
+        concept_map = update_map_draft_clusters(
+            concept_map,
+            clusters=[cluster.model_dump() for cluster in payload.clusters],
+        )
+    except GraphInputError as exc:
+        raise HttpError(400, str(exc))
     return draft_payload(concept_map, request.user)
 
 

@@ -1,6 +1,7 @@
 import json
 import math
 import re
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from typing import Any, Callable
 
@@ -32,6 +33,7 @@ SEMANTIC_MDS_LAYOUT = "set_centered_angular_mds_v1"
 EMBEDDING_INPUT_VERSION = "label_description_v1"
 DESCRIPTION_CONTEXT_VERSION = "semantic_neighborhood_single_sense_v2"
 CLUSTER_LABEL_VERSION = "ai_discriminative_cluster_labels_v1"
+MANUAL_CLUSTER_LABEL_VERSION = "manual_draft_editor_v1"
 DEFAULT_OPENAI_EMBEDDING_MODEL = "text-embedding-3-large"
 DEFAULT_OPENAI_EMBEDDING_DIMENSIONS = 1024
 DEFAULT_COHERE_EMBEDDING_MODEL = "embed-multilingual-v3.0"
@@ -2552,6 +2554,138 @@ def remove_map_draft_element(concept_map: ConceptMap, *, element_index: int) -> 
             "draft_graph_json",
             "draft_node_records",
             "draft_edge_records",
+            "draft_updated_at",
+            "updated_at",
+        ]
+    )
+    return concept_map
+
+
+@transaction.atomic
+def update_map_draft_clusters(
+    concept_map: ConceptMap,
+    *,
+    clusters: list[dict[str, Any]],
+) -> ConceptMap:
+    if not clusters:
+        raise GraphInputError("A map needs at least one cluster.")
+
+    node_records = deepcopy(concept_map.draft_node_records or [])
+    graph_json = deepcopy(concept_map.draft_graph_json or {})
+    strict_graph_json_payload(graph_json, node_records)
+
+    node_ids = [str(record.get("index", index)) for index, record in enumerate(node_records)]
+    expected_node_ids = set(node_ids)
+    seen_cluster_ids: set[int] = set()
+    assigned_node_ids: set[str] = set()
+    cluster_by_node_id: dict[str, int] = {}
+    normalized_clusters: list[dict[str, Any]] = []
+    previous_clusters = {
+        cluster.get("id"): cluster
+        for cluster in (concept_map.draft_model_metadata.get("clusters") or [])
+        if isinstance(cluster, dict) and isinstance(cluster.get("id"), int)
+    }
+    labels_by_node_id = {
+        str(record.get("index", index)): str(record.get("label") or "")
+        for index, record in enumerate(node_records)
+    }
+
+    for cluster in clusters:
+        if not isinstance(cluster, dict):
+            raise GraphInputError("Every cluster must be an object.")
+        cluster_id = cluster.get("id")
+        if (
+            not isinstance(cluster_id, int)
+            or isinstance(cluster_id, bool)
+            or cluster_id < 0
+            or cluster_id in seen_cluster_ids
+        ):
+            raise GraphInputError("Every cluster must have a unique non-negative integer id.")
+        label = display_label(str(cluster.get("label") or ""))[:80]
+        if not label:
+            raise GraphInputError("Every cluster needs a name.")
+        member_ids = [str(member_id) for member_id in (cluster.get("member_ids") or [])]
+        if not member_ids:
+            raise GraphInputError(f'Cluster "{label}" needs at least one item.')
+        if len(member_ids) != len(set(member_ids)):
+            raise GraphInputError(f'Cluster "{label}" contains the same item more than once.')
+        unknown_ids = set(member_ids) - expected_node_ids
+        if unknown_ids:
+            raise GraphInputError("A cluster references an item that is not in this draft.")
+        duplicate_assignments = set(member_ids) & assigned_node_ids
+        if duplicate_assignments:
+            raise GraphInputError("Every item must belong to exactly one cluster.")
+
+        seen_cluster_ids.add(cluster_id)
+        assigned_node_ids.update(member_ids)
+        cluster_by_node_id.update({member_id: cluster_id for member_id in member_ids})
+        member_labels = [labels_by_node_id[member_id] for member_id in member_ids]
+        previous = previous_clusters.get(cluster_id) or {}
+        unchanged = (
+            str(previous.get("label") or "") == label
+            and [str(member_id) for member_id in (previous.get("member_ids") or [])] == member_ids
+        )
+        if unchanged:
+            cluster_payload = deepcopy(previous)
+        else:
+            representative_ids = member_ids[:3]
+            cluster_payload = {
+                "id": cluster_id,
+                "exemplar_id": member_ids[0],
+                "exemplar_label": member_labels[0],
+                "representative_ids": representative_ids,
+                "representative_labels": [labels_by_node_id[member_id] for member_id in representative_ids],
+                "member_ids": member_ids,
+                "member_labels": member_labels,
+                "size": len(member_ids),
+                "label": label,
+                "rationale": "",
+                "label_source": MANUAL_CLUSTER_LABEL_VERSION,
+            }
+        normalized_clusters.append(cluster_payload)
+
+    if assigned_node_ids != expected_node_ids:
+        raise GraphInputError("Every item must belong to exactly one cluster.")
+
+    for node_id, record in zip(node_ids, node_records, strict=True):
+        record["cluster"] = cluster_by_node_id[node_id]
+
+    graph_nodes = graph_json.get("nodes") or []
+    graph_nodes_by_id = {
+        str(node.get("id")): node
+        for node in graph_nodes
+        if isinstance(node, dict)
+    }
+    if set(graph_nodes_by_id) != expected_node_ids:
+        raise GraphInputError("Persisted graph nodes do not match their node records.")
+    for node_id, cluster_id in cluster_by_node_id.items():
+        graph_nodes_by_id[node_id]["cluster"] = cluster_id
+
+    normalized_clusters.sort(key=lambda cluster: cluster["id"])
+    model_metadata = deepcopy(concept_map.draft_model_metadata or {})
+    model_metadata.update(
+        {
+            "cluster_count": len(normalized_clusters),
+            "clusters": normalized_clusters,
+            "cluster_method": MANUAL_CLUSTER_LABEL_VERSION,
+            "cluster_label_version": MANUAL_CLUSTER_LABEL_VERSION,
+        }
+    )
+    model_metadata.pop("cluster_labels_stale", None)
+    model_metadata.pop("cluster_silhouette", None)
+    graph_json.setdefault("meta", {}).pop("cluster_silhouette", None)
+    graph_json["meta"].update(model_metadata)
+    strict_graph_json_payload(graph_json, node_records)
+
+    concept_map.draft_model_metadata = model_metadata
+    concept_map.draft_graph_json = graph_json
+    concept_map.draft_node_records = node_records
+    concept_map.draft_updated_at = timezone.now()
+    concept_map.save(
+        update_fields=[
+            "draft_model_metadata",
+            "draft_graph_json",
+            "draft_node_records",
             "draft_updated_at",
             "updated_at",
         ]

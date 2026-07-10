@@ -18,6 +18,7 @@ from .services import (
     CLUSTER_LABEL_VERSION,
     EXPANSION_MODE_CONTEXTUAL_HYBRID,
     GraphInputError,
+    MANUAL_CLUSTER_LABEL_VERSION,
     SEMANTIC_MDS_LAYOUT,
     build_edge_records,
     build_node_records,
@@ -41,6 +42,7 @@ from .services import (
     strict_graph_json_payload,
     terms_from_element_payload,
     update_map_draft,
+    update_map_draft_clusters,
     update_map_draft_title,
     update_map_draft_from_terms,
 )
@@ -1059,6 +1061,41 @@ class GraphServiceTests(TestCase):
         self.assertNotIn("cluster_labels_stale", concept_map.draft_graph_json["meta"])
 
     @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_update_draft_clusters_preserves_geometry_without_ai(self, _client):
+        owner = User.objects.create_user(username="cluster-editor-owner", password="test-pass")
+        concept_map = create_map_draft_from_seed(owner, seed="cat, dog, fish")
+        coordinates_before = [
+            (node["x"], node["y"])
+            for node in concept_map.draft_graph_json["nodes"]
+        ]
+
+        with patch("maps.services._openai_client", side_effect=AssertionError("OpenAI should not be called")):
+            update_map_draft_clusters(
+                concept_map,
+                clusters=[
+                    {"id": 0, "label": "Companions", "member_ids": ["0", "1"]},
+                    {"id": 1, "label": "Aquatic", "member_ids": ["2"]},
+                ],
+            )
+
+        concept_map.refresh_from_db()
+        self.assertEqual([record["cluster"] for record in concept_map.draft_node_records], [0, 0, 1])
+        self.assertEqual(
+            [(node["x"], node["y"]) for node in concept_map.draft_graph_json["nodes"]],
+            coordinates_before,
+        )
+        self.assertEqual(concept_map.draft_model_metadata["cluster_count"], 2)
+        self.assertEqual(
+            [cluster["label"] for cluster in concept_map.draft_model_metadata["clusters"]],
+            ["Companions", "Aquatic"],
+        )
+        self.assertEqual(
+            concept_map.draft_model_metadata["cluster_label_version"],
+            MANUAL_CLUSTER_LABEL_VERSION,
+        )
+        self.assertNotIn("cluster_silhouette", concept_map.draft_model_metadata)
+
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
     def test_update_draft_title_does_not_regenerate_graph(self, _client):
         owner = User.objects.create_user(username="rename-owner", password="test-pass")
         concept_map = create_map_draft(owner, title="Old", raw_input="cat\ndog", expand=False)
@@ -1463,6 +1500,39 @@ class MapApiTests(TestCase):
         self.assertTrue(payload["has_unpublished_changes"])
 
     @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_api_updates_draft_clusters_and_enforces_owner_scope(self, _client):
+        self.client.force_login(self.owner)
+        concept_map = create_map_draft_from_seed(self.owner, seed="cat, dog, fish")
+        cluster_payload = {
+            "clusters": [
+                {"id": 0, "label": "Companions", "member_ids": ["0", "1"]},
+                {"id": 1, "label": "Aquatic", "member_ids": ["2"]},
+            ]
+        }
+
+        with patch("maps.services._openai_client", side_effect=AssertionError("OpenAI should not be called")):
+            response = self.client.patch(
+                f"/api/maps/{concept_map.public_id}/draft/clusters/",
+                data=cluster_payload,
+                content_type="application/json",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([node["cluster"] for node in response.json()["graph"]["nodes"]], [0, 0, 1])
+        self.assertEqual(
+            [cluster["label"] for cluster in response.json()["graph"]["meta"]["clusters"]],
+            ["Companions", "Aquatic"],
+        )
+
+        self.client.force_login(self.other)
+        forbidden = self.client.patch(
+            f"/api/maps/{concept_map.public_id}/draft/clusters/",
+            data=cluster_payload,
+            content_type="application/json",
+        )
+        self.assertEqual(forbidden.status_code, 403)
+
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
     def test_api_updates_draft_title_without_regeneration(self, _client):
         self.client.force_login(self.owner)
         concept_map = create_map_draft_from_seed(self.owner, seed="cat, dog, fish")
@@ -1619,6 +1689,11 @@ class TemplateSmokeTests(TestCase):
         self.assertContains(response, "Publish")
         self.assertContains(response, "Draft Items")
         self.assertContains(response, "Manage items")
+        self.assertContains(response, "Revision tools")
+        self.assertContains(response, "Add item")
+        self.assertContains(response, "Edit anchor")
+        self.assertContains(response, "Modify clusters")
+        self.assertContains(response, "Manage all items")
         self.assertContains(response, 'name="anchor"')
         self.assertContains(response, "Anchor concept")
         self.assertNotContains(response, "Add set")
@@ -1626,11 +1701,14 @@ class TemplateSmokeTests(TestCase):
         self.assertContains(response, 'data-title-form')
         self.assertContains(response, 'data-title-input')
         self.assertContains(response, 'data-draft-title-url')
+        self.assertContains(response, 'data-draft-clusters-url')
         self.assertContains(response, 'name="items_text"')
         self.assertContains(response, 'value="remove_element"')
         self.assertContains(response, 'data-open-items-modal')
         self.assertNotContains(response, 'data-open-set-modal')
         self.assertContains(response, 'data-items-modal')
+        self.assertContains(response, 'data-clusters-modal')
+        self.assertContains(response, 'data-clusters-form')
         self.assertContains(response, 'role="dialog"')
         self.assertContains(response, 'data-close-items-modal')
         self.assertContains(response, 'data-items-form')
