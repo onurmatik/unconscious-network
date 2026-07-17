@@ -7,9 +7,7 @@
   - Uses `static/maps/graph.js`
   - Uses Lucide icons initialized in `templates/base.html`
   - Consumes context from `maps.views.index`:
-    - `featured_version`
-    - `editorial_selection`
-    - `recent_maps`
+    - `latest_maps` (five cards ordered by latest published version)
 
 ## Detail Page
 

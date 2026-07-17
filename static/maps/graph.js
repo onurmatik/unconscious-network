@@ -148,6 +148,7 @@
     container.innerHTML = '';
     delete container.dataset.graphError;
     let active = true;
+    const isStatic = container.hasAttribute('data-graph-static');
 
     const data = parseGraphData(container.dataset.graphSource);
     if (data && typeof data.error === 'string' && data.error.trim()) {
@@ -184,7 +185,9 @@
     }
 
     const detailPanel = container.dataset.nodeDetail ? document.getElementById(container.dataset.nodeDetail) : null;
-    const nodePopover = container.hasAttribute('data-node-popover') ? createNodePopover(container) : null;
+    const nodePopover = !isStatic && container.hasAttribute('data-node-popover')
+      ? createNodePopover(container)
+      : null;
     const baseNodes = data.nodes.map((node) => ({ ...node, id: String(node.id) }));
     const graphMeta = data.meta || {};
     const contractError = semanticGraphContractError(data, baseNodes);
@@ -192,12 +195,6 @@
       renderGraphError(container, contractError);
       return;
     }
-    const initialRect = container.getBoundingClientRect();
-    if (initialRect.width <= 0 || initialRect.height <= 0) {
-      renderGraphError(container, 'Graph container must have non-zero width and height.');
-      return;
-    }
-
     const comparedCount = Math.max(0, baseNodes.length - 1);
     const baseDistances = (data.distances || []).map((distance) => ({
       ...distance,
@@ -211,16 +208,24 @@
 
     renderLegend(container, baseNodes, graphMeta, baseDistances);
 
-    const svg = d3.select(container).append('svg').attr('role', 'img').attr('aria-label', 'Semantic distance map');
+    const svg = d3.select(container)
+      .append('svg')
+      .attr('role', 'img')
+      .attr('focusable', 'false')
+      .attr('aria-label', 'Semantic distance map');
     const root = svg.append('g');
     const regionLayer = root.append('g').attr('class', 'semantic-cluster-regions').attr('pointer-events', 'none');
     const regionLabelLayer = root.append('g').attr('class', 'semantic-cluster-labels').attr('pointer-events', 'none');
     const labelLeaderLayer = root.append('g').attr('class', 'graph-label-leaders').attr('pointer-events', 'none');
     const nodeLayer = root.append('g');
     const labelLayer = root.append('g');
-    const zoom = d3.zoom().scaleExtent([0.35, 3.5]).on('zoom', (event) => root.attr('transform', event.transform));
-    svg.call(zoom);
-    svg.on('click', () => hideNodePopover(nodePopover));
+    const zoom = isStatic
+      ? null
+      : d3.zoom().scaleExtent([0.35, 3.5]).on('zoom', (event) => root.attr('transform', event.transform));
+    if (zoom) {
+      svg.call(zoom);
+      svg.on('click', () => hideNodePopover(nodePopover));
+    }
 
     function dimensions() {
       const rect = container.getBoundingClientRect();
@@ -233,6 +238,7 @@
     function draw() {
       const { width, height } = dimensions();
       svg.attr('viewBox', `0 0 ${width} ${height}`).attr('width', width).attr('height', height);
+      if (width < 160 || height < 160) return;
 
       const nodes = baseNodes.map((node) => ({ ...node }));
       const compact = width < 640;
@@ -252,6 +258,7 @@
         width,
         height,
         compact,
+        !isStatic,
       );
 
       const nodeGroups = nodeLayer
@@ -259,28 +266,38 @@
         .data(nodes)
         .join('circle')
         .attr('data-node-id', (node) => node.id)
-        .attr('role', 'button')
-        .attr('aria-label', (node) => nodeAccessibleLabel(node, graphMeta, baseNodes.length))
         .attr('r', nodeRadius)
         .attr('fill', nodeColor)
         .attr('stroke', '#ffffff')
         .attr('stroke-width', 2)
-        .attr('filter', 'drop-shadow(0 2px 4px rgba(0, 0, 0, .08))')
-        .attr('tabindex', 0)
-        .attr('cursor', 'pointer')
-        .on('mouseenter focus', function () {
-          d3.select(this).transition().duration(160).attr('stroke-width', 3).attr('r', hoverNodeRadius);
-        })
-        .on('mouseleave blur', function () {
-          d3.select(this).transition().duration(160).attr('stroke-width', 2).attr('r', nodeRadius);
-        })
-        .on('click keydown', function (event, node) {
-          if (event.type === 'keydown' && event.key !== 'Enter' && event.key !== ' ') return;
-          event.stopPropagation();
-          showNodeDetail(node);
-        });
+        .attr('filter', 'drop-shadow(0 2px 4px rgba(0, 0, 0, .08))');
 
-      nodeGroups.append('title').text((node) => nodeTitle(node, graphMeta));
+      if (isStatic) {
+        nodeGroups
+          .attr('aria-hidden', 'true')
+          .attr('cursor', 'default');
+      } else {
+        nodeGroups
+          .attr('role', 'button')
+          .attr('aria-label', (node) => nodeAccessibleLabel(node, graphMeta, baseNodes.length))
+          .attr('tabindex', 0)
+          .attr('cursor', 'pointer')
+          .on('mouseenter focus', function () {
+            d3.select(this).transition().duration(160).attr('stroke-width', 3).attr('r', hoverNodeRadius);
+          })
+          .on('mouseleave blur', function () {
+            d3.select(this).transition().duration(160).attr('stroke-width', 2).attr('r', nodeRadius);
+          })
+          .on('click keydown', function (event, node) {
+            if (event.type === 'keydown' && event.key !== 'Enter' && event.key !== ' ') return;
+            event.stopPropagation();
+            showNodeDetail(node);
+          });
+      }
+
+      if (!isStatic) {
+        nodeGroups.append('title').text((node) => nodeTitle(node, graphMeta));
+      }
 
       const labels = labelLayer
         .selectAll('text')
@@ -487,7 +504,7 @@
 
     const fitButton = document.querySelector(`[data-fit-graph="${container.id}"]`);
     let fitHandler = null;
-    if (fitButton) {
+    if (fitButton && zoom) {
       fitHandler = () => {
         svg.transition().duration(240).call(zoom.transform, d3.zoomIdentity);
       };
@@ -674,7 +691,7 @@
     return best;
   }
 
-  function renderClusterRegions(regionLayer, labelLayer, nodes, meta, width, height, compact) {
+  function renderClusterRegions(regionLayer, labelLayer, nodes, meta, width, height, compact, interactive = true) {
     const regionPadding = compact ? 40 : 52;
     const regions = groupedClusterNodes(nodes).map((group) => {
       const expandedPoints = [];
@@ -729,12 +746,14 @@
       .attr('data-cluster-label', (region) => region.id)
       .attr('data-full-label', (region) => region.fullLabel)
       .attr('aria-label', (region) => region.title)
-      .attr('pointer-events', 'all')
+      .attr('pointer-events', interactive ? 'all' : 'none')
       .attr('transform', (region) => `translate(${region.labelX}, ${region.labelY})`);
 
-    labels
-      .append('title')
-      .text((region) => region.title);
+    if (interactive) {
+      labels
+        .append('title')
+        .text((region) => region.title);
+    }
 
     labels
       .append('rect')

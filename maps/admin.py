@@ -7,7 +7,6 @@ from .models import (
     ConceptNode,
     MapGenerationJob,
     MapCreationReservation,
-    MapOfDaySelection,
 )
 
 
@@ -55,13 +54,6 @@ class ConceptNodeAdmin(admin.ModelAdmin):
 class ConceptEdgeAdmin(admin.ModelAdmin):
     list_display = ("version", "source", "target", "similarity", "weight")
     list_filter = ("version",)
-
-
-@admin.register(MapOfDaySelection)
-class MapOfDaySelectionAdmin(admin.ModelAdmin):
-    list_display = ("date", "version", "created_at")
-    list_filter = ("date",)
-    search_fields = ("version__title", "version__concept_map__public_id")
 
 
 @admin.register(MapGenerationJob)

@@ -9,10 +9,9 @@ from unittest.mock import patch
 from django.contrib.auth.models import User
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
-from django.utils import timezone
 
 from .jobs import run_map_generation_job
-from .models import ConceptMap, ConceptMapVersion, MapGenerationJob, MapOfDaySelection
+from .models import ConceptMap, ConceptMapVersion, MapGenerationJob
 from .services import (
     ConceptTerm,
     CLUSTER_LABEL_VERSION,
@@ -33,7 +32,6 @@ from .services import (
     interpret_seed,
     interpret_semantic_clusters,
     embed_terms,
-    map_of_day_version,
     parse_concepts,
     publish_map,
     remove_map_draft_element,
@@ -1216,20 +1214,6 @@ class PublishVersioningTests(TestCase):
         self.assertEqual(forked.draft_graph_json["nodes"][0]["set_label"], "Figures")
         self.assertEqual(forked.draft_graph_json["nodes"][1]["set_label"], "Anchors")
 
-    @patch("maps.services._openai_client", return_value=FakeOpenAI())
-    def test_map_of_day_uses_editorial_selection_then_fallback(self, _client):
-        first_map = create_map_draft(self.owner, title="Editorial", raw_input="memory\ndream", expand=False)
-        first_version = publish_map(first_map)
-        second_map = create_map_draft(self.owner, title="Latest", raw_input="city\nritual", expand=False)
-        second_version = publish_map(second_map)
-        MapOfDaySelection.objects.create(date=timezone.localdate(), version=first_version)
-
-        self.assertEqual(map_of_day_version(), first_version)
-
-        MapOfDaySelection.objects.all().delete()
-        self.assertEqual(map_of_day_version(), second_version)
-
-
 @override_settings(EMBEDDING_PROVIDER="openai")
 class MapApiTests(TestCase):
     def setUp(self):
@@ -1600,35 +1584,59 @@ class TemplateSmokeTests(TestCase):
         self.client = Client()
 
     @patch("maps.services._openai_client", return_value=FakeOpenAI())
-    def test_homepage_renders_editorial_and_fallback_map_of_day(self, _client):
-        first_map = create_map_draft(self.owner, title="Editorial", raw_input="memory\ndream", expand=False)
-        first_version = publish_map(first_map)
-        second_map = create_map_draft(self.owner, title="Latest", raw_input="city\nritual", expand=False)
-        publish_map(second_map)
-        MapOfDaySelection.objects.create(date=timezone.localdate(), version=first_version)
+    def test_homepage_renders_five_latest_published_maps_as_static_graphs(self, _client):
+        published_titles = []
+        for index in range(6):
+            concept_map = create_map_draft(
+                self.owner,
+                title=f"Published map {index + 1}",
+                raw_input="memory\ndream" if index % 2 == 0 else "city\nritual",
+                expand=False,
+            )
+            publish_map(concept_map)
+            published_titles.append(concept_map.draft_title)
 
         response = self.client.get(reverse("maps:index"))
-        self.assertContains(response, "Editorial")
-        self.assertContains(response, "Map of the Day")
+
+        self.assertNotContains(response, published_titles[0])
+        for title in published_titles[1:]:
+            self.assertContains(response, title)
+        html = response.content.decode()
+        for newer, older in zip(reversed(published_titles[1:]), reversed(published_titles[1:-1])):
+            self.assertLess(html.index(newer), html.index(older))
+        self.assertContains(response, "Latest published maps")
+        self.assertNotContains(response, "Map of the Day")
+        self.assertNotContains(response, "Featured Artifact")
         self.assertContains(response, "Start a semantic map")
         self.assertContains(response, 'name="seed"')
         self.assertContains(response, 'data-map-generation-form')
         self.assertContains(response, 'data-generation-url="/api/map-generation-jobs/"')
         self.assertContains(response, 'data-generation-progress')
-        self.assertContains(response, "Log in to edit")
-        self.assertNotContains(response, "Fork")
-        self.assertContains(response, "pairwise distances")
+        self.assertContains(response, "Closest pairs", count=5)
         self.assertNotContains(response, "data-edge-filter")
         self.assertContains(response, "maps/label-layout.js")
         self.assertContains(response, "maps/generation.js")
         self.assertContains(response, "graph-label-leader")
-        self.assertContains(response, 'id="featured-graph"')
-        self.assertContains(response, 'data-node-popover')
+        self.assertContains(response, "data-graph-static", count=5)
+        self.assertNotContains(response, "data-node-popover")
+        self.assertNotContains(response, "data-graph-legend")
+        self.assertNotContains(response, "data-fit-graph")
 
-        MapOfDaySelection.objects.all().delete()
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_homepage_renders_anchor_proximity_instead_of_closest_pairs(self, _client):
+        concept_map = create_map_draft_from_seed(
+            self.owner,
+            seed="cat, dog, fish",
+            anchor="freedom",
+        )
+        publish_map(concept_map)
+
         response = self.client.get(reverse("maps:index"))
-        self.assertContains(response, "Latest")
-        self.assertContains(response, "Latest Published Artifact")
+
+        self.assertContains(response, "Anchor proximity")
+        self.assertContains(response, "freedom")
+        self.assertNotContains(response, "Closest pairs")
+        self.assertContains(response, "data-graph-static", count=1)
 
     def test_new_map_renders_single_seed_textarea(self):
         self.client.force_login(self.owner)

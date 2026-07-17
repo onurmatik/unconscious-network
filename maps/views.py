@@ -4,11 +4,10 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
-from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .entitlements import ProRequiredError, create_with_entitlement
-from .models import ConceptMap, ConceptMapVersion, MapOfDaySelection
+from .models import ConceptMap, ConceptMapVersion
 from .services import (
     GraphInputError,
     OpenAISetupError,
@@ -18,7 +17,6 @@ from .services import (
     graph_json_for_version,
     strict_graph_json_payload,
     latest_published_versions,
-    map_of_day_version,
     normalize_relationship_mode,
     parse_concepts,
     publish_map,
@@ -37,29 +35,89 @@ def _graph_payload_or_error(loader):
         return {"error": str(exc)}
 
 
+def _landing_map_card(concept_map):
+    version = concept_map.latest_published_version
+    graph = _graph_payload_or_error(lambda: graph_json_for_version(version))
+    nodes = graph.get("nodes", []) if isinstance(graph, dict) else []
+    distances = graph.get("distances", []) if isinstance(graph, dict) else []
+    meta = graph.get("meta", {}) if isinstance(graph, dict) else {}
+    anchor = meta.get("anchor") if isinstance(meta, dict) else None
+    anchor = anchor if isinstance(anchor, dict) and str(anchor.get("label") or "").strip() else None
+
+    anchor_nodes = []
+    closest_pairs = []
+    if anchor:
+        anchor_nodes = sorted(
+            (
+                {
+                    "label": str(node.get("label") or ""),
+                    "rank": int(node["anchor_rank"]),
+                    "similarity": float(node["anchor_similarity"]),
+                }
+                for node in nodes
+                if str(node.get("label") or "").strip()
+                and isinstance(node.get("anchor_rank"), int)
+                and isinstance(node.get("anchor_similarity"), (int, float))
+            ),
+            key=lambda item: (item["rank"], item["label"].casefold()),
+        )[:3]
+    else:
+        nodes_by_id = {str(node.get("id")): node for node in nodes}
+        for distance in distances:
+            source = nodes_by_id.get(str(distance.get("source")))
+            target = nodes_by_id.get(str(distance.get("target")))
+            similarity = distance.get("similarity")
+            if not source or not target or not isinstance(similarity, (int, float)):
+                continue
+            labels = sorted(
+                (str(source.get("label") or ""), str(target.get("label") or "")),
+                key=str.casefold,
+            )
+            if not all(labels):
+                continue
+            closest_pairs.append(
+                {
+                    "source_label": labels[0],
+                    "target_label": labels[1],
+                    "similarity": float(similarity),
+                }
+            )
+        closest_pairs.sort(
+            key=lambda item: (
+                -item["similarity"],
+                item["source_label"].casefold(),
+                item["target_label"].casefold(),
+            )
+        )
+        closest_pairs = closest_pairs[:3]
+
+    return {
+        "concept_map": concept_map,
+        "version": version,
+        "graph": graph,
+        "anchor": anchor,
+        "anchor_nodes": anchor_nodes,
+        "closest_pairs": closest_pairs,
+    }
+
+
 def index(request):
-    today = timezone.localdate()
-    editorial_selection = (
-        MapOfDaySelection.objects.filter(date=today)
-        .select_related("version", "version__concept_map", "version__concept_map__owner")
-        .first()
-    )
-    featured_version = editorial_selection.version if editorial_selection else map_of_day_version(today)
-    recent_maps = latest_published_versions(limit=8)
-    featured_graph_payload = (
-        _graph_payload_or_error(lambda: graph_json_for_version(featured_version))
-        if featured_version
-        else None
-    )
+    latest_maps = []
+    for position, concept_map in enumerate(latest_published_versions(limit=5), start=1):
+        card = _landing_map_card(concept_map)
+        card.update(
+            {
+                "position": position,
+                "is_primary": position <= 2,
+                "graph_id": f"landing-map-{position}",
+                "graph_data_id": f"landing-map-data-{position}",
+            }
+        )
+        latest_maps.append(card)
     return render(
         request,
         "maps/index.html",
-        {
-            "featured_version": featured_version,
-            "featured_graph_payload": featured_graph_payload,
-            "editorial_selection": editorial_selection,
-            "recent_maps": recent_maps,
-        },
+        {"latest_maps": latest_maps},
     )
 
 

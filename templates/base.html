@@ -111,7 +111,7 @@
       </a>
 
       <nav class="hidden items-center gap-8 md:flex">
-        <a class="text-sm font-medium text-stone-600 transition-colors hover:text-stone-900" href="{% url 'maps:index' %}#recent-explorations">Browse Atlas</a>
+        <a class="text-sm font-medium text-stone-600 transition-colors hover:text-stone-900" href="{% url 'maps:index' %}#latest-published">Browse Atlas</a>
         {% if request.user.is_authenticated %}
           <a class="text-sm font-medium text-stone-600 transition-colors hover:text-stone-900" href="{% url 'maps:my_maps' %}">My Maps</a>
         {% endif %}
@@ -121,7 +121,7 @@
       </nav>
 
       <div class="flex items-center gap-3">
-        <a class="grid h-9 w-9 place-items-center rounded-lg text-stone-500 transition-colors hover:bg-white hover:text-stone-900" href="{% url 'maps:index' %}#recent-explorations" aria-label="Browse atlas">
+        <a class="grid h-9 w-9 place-items-center rounded-lg text-stone-500 transition-colors hover:bg-white hover:text-stone-900" href="{% url 'maps:index' %}#latest-published" aria-label="Browse atlas">
           <i data-lucide="search"></i>
         </a>
         {% if request.user.is_authenticated %}
@@ -193,7 +193,7 @@
         <p class="text-xs text-stone-400">Public artifacts, editable through private drafts.</p>
       </div>
       <div class="flex gap-6 text-sm text-stone-500">
-        <a class="transition-colors hover:text-stone-900" href="{% url 'maps:index' %}#recent-explorations">Atlas</a>
+        <a class="transition-colors hover:text-stone-900" href="{% url 'maps:index' %}#latest-published">Atlas</a>
         <a class="transition-colors hover:text-stone-900" href="{% url 'maps:new' %}">Create</a>
         <a class="transition-colors hover:text-stone-900" href="{% url 'maps:index' %}#create-map">About</a>
       </div>

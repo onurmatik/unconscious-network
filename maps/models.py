@@ -2,7 +2,6 @@ import uuid
 
 from django.conf import settings
 from django.db import models
-from django.utils import timezone
 
 
 class ConceptMap(models.Model):
@@ -223,20 +222,3 @@ class ConceptEdge(models.Model):
 
     def __str__(self):
         return f"{self.source} -> {self.target} ({self.similarity:.3f})"
-
-
-class MapOfDaySelection(models.Model):
-    date = models.DateField(default=timezone.localdate, unique=True)
-    version = models.ForeignKey(
-        ConceptMapVersion,
-        on_delete=models.CASCADE,
-        related_name="map_of_day_selections",
-    )
-    note = models.CharField(max_length=240, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ("-date",)
-
-    def __str__(self):
-        return f"{self.date}: {self.version}"

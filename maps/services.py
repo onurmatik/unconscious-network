@@ -16,7 +16,6 @@ from .models import (
     ConceptMap,
     ConceptMapVersion,
     ConceptNode,
-    MapOfDaySelection,
 )
 
 
@@ -2958,23 +2957,9 @@ def _node_degree(node: ConceptNode) -> int:
 def latest_published_versions(limit: int = 20):
     return (
         ConceptMap.objects.filter(latest_published_version__isnull=False)
-        .select_related("owner", "latest_published_version")
+        .select_related("owner", "owner__profile", "latest_published_version")
         .order_by(F("latest_published_version__published_at").desc(nulls_last=True))[:limit]
     )
-
-
-def map_of_day_version(date=None) -> ConceptMapVersion | None:
-    date = date or timezone.localdate()
-    selection = (
-        MapOfDaySelection.objects.filter(date=date)
-        .select_related("version", "version__concept_map", "version__concept_map__owner")
-        .first()
-    )
-    if selection:
-        return selection.version
-
-    concept_map = latest_published_versions(limit=1).first()
-    return concept_map.latest_published_version if concept_map else None
 
 
 def version_payload(version: ConceptMapVersion, request_user=None) -> dict[str, Any]:

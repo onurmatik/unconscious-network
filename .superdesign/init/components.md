@@ -10,16 +10,15 @@
 ## Landing Components
 
 - `templates/maps/index.html`
-  - Map of the Day section.
-  - Large graph artifact panel with legend, fit control, similarity slider, and bottom action bar.
-  - Recent Explorations card grid.
+  - Latest Published Maps section with a responsive two-plus-three card grid.
+  - Real static graph previews with closest-pair or anchor-proximity summaries.
   - Create New Map CTA.
 
 ## Graph Renderer
 
 - `static/maps/graph.js`
   - D3 force graph renderer for landing and detail pages.
-  - Supports edge filtering, fit-to-view, node hover styling, and optional legend injection.
+  - Supports a non-interactive landing mode plus fit-to-view, node detail, and optional legend behavior on detail pages.
 
 ## Forms
 

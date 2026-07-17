@@ -2,7 +2,7 @@
 
 ## Product Context
 
-`unconscious.network` is a light-first semantic atlas. The landing page must feel like the product itself: a large readable Map of the Day, recent public maps, and a direct path to create a new map.
+`unconscious.network` is a light-first semantic atlas. The landing page must feel like the product itself: the five latest published maps rendered as readable artifacts, followed by a direct path to create a new map.
 
 ## Typography
 
@@ -26,9 +26,9 @@
 
 - Sticky translucent top nav with brand left, atlas/create/about links centered on desktop, account actions right.
 - Main content max width: `1440px`, horizontal padding `24px`, vertical rhythm `64px`.
-- Landing first screen is the Map of the Day artifact, not a marketing hero.
-- Graph surface is a large white bordered panel with subtle grid, semantic color fields, compact legend, and secondary map controls.
-- Repeated map cards may use bordered white surfaces with compact network previews.
+- Landing first screen is a five-map editorial grid, not a marketing hero: two half-width cards followed by three one-third-width cards on desktop.
+- Landing graph surfaces are white bordered panels with a subtle grid and real, static network previews.
+- Landing cards have no graph controls or region legend. Their compact insight block shows either closest pairs or anchor proximity.
 
 ## Component Rules
 
@@ -42,4 +42,4 @@
 - Graph labels must remain readable on the landing surface.
 - Clusters are encoded with node color and a compact legend.
 - Relationship strength is encoded through line width and opacity.
-- Controls stay secondary: fit-to-view and similarity filtering only.
+- Landing previews are non-interactive. Full map pages may retain secondary fit-to-view controls.

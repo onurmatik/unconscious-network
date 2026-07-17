@@ -9,11 +9,9 @@ The product language is English and the target audience is international.
 ## Core Experience
 
 - The first screen is a landing page, but it should behave like the product, not a marketing splash.
-- The primary landing artifact is "Map of the Day": one selected public map shown large, using a map detail view treatment rather than a small preview card.
-- The Map of the Day is primarily a read-only interpretation surface. Its job is to communicate the map's semantic clusters and concept proximity at a glance.
-- The Map of the Day should include two clear actions:
-  - Browse: open/read the public map.
-  - Edit: fork the map into the current user's own editable version.
+- The primary landing artifact is the latest five published maps: two half-width cards followed by three one-third-width cards on desktop.
+- Landing map cards are read-only interpretation surfaces. Their job is to communicate the graph and its strongest concept proximity at a glance.
+- Each landing card opens the permanent public version for the full reading experience.
 - Users should immediately understand that public maps are durable artifacts, readable by everyone, and editable only through forking.
 - Creation is still prominent: users should be able to start a new map from the atlas view without feeling sent to a separate marketing page.
 - A user enters words or concepts, optionally enables AI expansion, generates a graph, reads clusters and pairwise proximity, and can share or revisit the saved map.
@@ -24,12 +22,13 @@ The product language is English and the target audience is international.
 - Do not design the read-only map as a node-by-node inspection workflow. Clicking individual nodes, opening node detail panels, or presenting "explore this node" actions is not the core behavior.
 - The important read-only information is the whole-map structure: visible clusters, distance between concepts, and how concepts group into semantic regions.
 - A read-only viewer should be able to understand "what belongs together" and "what sits apart" without clicking anything.
-- If interaction is included, keep it lightweight and map-level: pan, zoom, fit-to-view, and hover labels are acceptable when they clarify the topology.
-- Avoid UI chrome that competes with the graph. Floating zoom cards, large control panels, or inspector panels should not become the visual focus of Map of the Day.
+- Landing previews are static: no zoom, pan, fit control, node interaction, or popover. Full map pages can retain lightweight map-level interaction.
+- Avoid UI chrome that competes with the graph. Landing cards do not show graph controls or inspector panels.
 - Avoid treating the graph as a faded atmospheric background. Labels, cluster shape, and proximity must remain readable.
-- Prefer visual encodings that make clusters obvious: cluster color, subtle region boundaries, node size, group labels, or a compact legend.
+- Prefer visual encodings that make clusters obvious: cluster color, subtle region boundaries, node size, or group labels. Landing cards do not need a regions legend.
 - Browse should preserve the original read-only map. Edit should be labeled or explained as fork behavior, such as "Fork & Edit" or "Edit a Copy", when needed to avoid implying mutation of the original.
-- The new-map creation form should not cover or visually interrupt the featured map. If it appears on the landing page, it should be clearly secondary to Map of the Day or placed in a separate section.
+- Landing cards show closest pairs, or anchor proximity when an anchor exists.
+- The new-map creation form follows the latest-map grid as a clearly separate section.
 
 ## Functional Context
 
@@ -38,7 +37,7 @@ The product language is English and the target audience is international.
 - Map owners can edit their own maps.
 - Other users can browse maps read-only or choose Edit to fork a map into their own version.
 - UI must include:
-  - Landing page with large Map of the Day.
+  - Landing page with the five latest published maps.
   - Public atlas or recent maps browsing view.
   - New map creation entry point.
   - Concept input area.
@@ -63,7 +62,7 @@ The product language is English and the target audience is international.
 ## UX Priorities
 
 - Make the atlas understandable within seconds: users should grasp that each map represents AI-derived semantic relationships between concepts.
-- Make Map of the Day feel inspectable, not decorative; it should invite interaction with the actual graph.
+- Make landing previews feel informative, not decorative, while keeping interaction on the destination map page.
 - Make Browse versus Edit unambiguous: Browse reads the original; Edit creates or opens a forked editable copy.
 - Make clusters and proximity readable before any click or hover.
 - Keep graph controls secondary. The design should not imply that the main task is zooming, selecting a node, or opening a detail drawer.
@@ -78,7 +77,7 @@ The product language is English and the target audience is international.
 - Color palette beyond the light-first requirement.
 - Typography.
 - Motion style for graph generation and interaction.
-- Landing composition around Map of the Day.
-- Atlas browsing layout beyond the featured map.
+- Landing composition around the two-plus-three latest-map grid.
+- Atlas browsing layout beyond the latest maps.
 - Cluster labeling and visual treatment for semantic regions.
 - Empty, loading, and error states.
