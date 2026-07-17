@@ -2,7 +2,9 @@
 
 ## Product Context
 
-`unconscious.network` is a light-first semantic atlas. The landing page must feel like the product itself: the five latest published maps rendered as readable artifacts, followed by a direct path to create a new map.
+Unconscious Network is a light-first semantic atlas at `unconscious.network`. The landing page must feel like the product itself: the five latest published maps rendered as readable artifacts, followed by a direct path to create a new map.
+
+The brand lockup is always two lines: `Unconscious Network` and `Mapping our collective unconscious`.
 
 ## Typography
 
@@ -24,9 +26,9 @@
 
 ## Layout Patterns
 
-- Sticky translucent top nav with brand left, atlas/create/about links centered on desktop, account actions right.
+- Sticky translucent top nav with the compact two-line brand lockup left, atlas/create/about links centered on desktop, account actions right.
 - Main content max width: `1440px`, horizontal padding `24px`, vertical rhythm `64px`.
-- Landing first screen is a five-map editorial grid, not a marketing hero: two half-width cards followed by three one-third-width cards on desktop.
+- Landing starts directly with the five-map editorial grid, without an introductory heading strip or marketing hero: two half-width cards followed by three one-third-width cards on desktop.
 - Landing graph surfaces are white bordered panels with a subtle grid and real, static network previews.
 - Landing cards have no graph controls or region legend. Their compact insight block shows either closest pairs or anchor proximity.
 

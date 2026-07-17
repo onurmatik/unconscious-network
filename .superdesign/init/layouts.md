@@ -12,6 +12,8 @@ The refined landing implementation uses:
 - Gambetta serif display typography.
 - Light base background `#FBFBF9`.
 - Sticky translucent header with `backdrop-blur-md`.
+- Compact two-line brand lockups in the shared header and footer.
+- Landing content begins directly with the published-map grid; there is no introductory title strip.
 - Full-width footer with constrained `max-w-[1440px]` content.
 
 No separate React layout components exist.

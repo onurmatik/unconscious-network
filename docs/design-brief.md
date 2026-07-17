@@ -10,6 +10,7 @@ The product language is English and the target audience is international.
 
 - The first screen is a landing page, but it should behave like the product, not a marketing splash.
 - The primary landing artifact is the latest five published maps: two half-width cards followed by three one-third-width cards on desktop.
+- The landing begins directly with those map cards, without an introductory title or explanatory strip.
 - Landing map cards are read-only interpretation surfaces. Their job is to communicate the graph and its strongest concept proximity at a glance.
 - Each landing card opens the permanent public version for the full reading experience.
 - Users should immediately understand that public maps are durable artifacts, readable by everyone, and editable only through forking.
@@ -54,8 +55,8 @@ The product language is English and the target audience is international.
 - Start with a light-first interface.
 - Do not define the final visual tone here; the designer should explore that separately.
 - Avoid a generic SaaS dashboard feel and avoid a pure marketing landing page.
-- Use `unconscious.network` as the domain name in brand/navigation/footer contexts where a domain is useful.
-- Branding may reference the collective unconscious directly, with lines such as "atlas of our collective unconscious" as directional copy rather than final locked wording.
+- Use the locked two-line brand `Unconscious Network` / `Mapping our collective unconscious` in navigation, authentication, email, and footer lockups.
+- Use `unconscious.network` as the domain name where a URL or domain is useful.
 - The graph is the core artifact; surrounding UI should help users inspect, filter, compare, and share it without overwhelming the visualization.
 - Copy should be clear, international, and non-localized. Avoid Turkey-specific references, idioms, or culturally narrow metaphors.
 

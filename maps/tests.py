@@ -1604,7 +1604,11 @@ class TemplateSmokeTests(TestCase):
         html = response.content.decode()
         for newer, older in zip(reversed(published_titles[1:]), reversed(published_titles[1:-1])):
             self.assertLess(html.index(newer), html.index(older))
-        self.assertContains(response, "Latest published maps")
+        self.assertNotContains(response, "Atlas of our collective unconscious")
+        self.assertNotContains(response, "Latest published maps")
+        self.assertNotContains(response, "Five recent public artifacts")
+        self.assertContains(response, "Unconscious Network")
+        self.assertContains(response, "Mapping our collective unconscious", count=2)
         self.assertNotContains(response, "Map of the Day")
         self.assertNotContains(response, "Featured Artifact")
         self.assertContains(response, "Start a semantic map")

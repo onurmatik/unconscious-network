@@ -5,16 +5,6 @@
 {% block content %}
   <div class="flex w-full flex-col gap-16 px-6 py-10 lg:py-12">
     <section id="latest-published" class="flex scroll-mt-24 flex-col gap-8">
-      <div class="flex flex-col gap-3 border-b border-stone-200 pb-5 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p class="mb-3 text-[11px] font-semibold uppercase tracking-[0.2em] text-stone-400">Atlas of our collective unconscious</p>
-          <h1 class="font-serif text-3xl text-stone-900 md:text-4xl">Latest published maps</h1>
-        </div>
-        {% if latest_maps %}
-          <p class="max-w-md text-sm leading-6 text-stone-500 sm:text-right">Five recent public artifacts, ordered by publication time. Open any map for the full reading experience.</p>
-        {% endif %}
-      </div>
-
       {% if latest_maps %}
         <div class="grid grid-cols-1 gap-6 lg:grid-cols-6">
           {% for map_card in latest_maps %}
