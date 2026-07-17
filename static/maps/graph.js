@@ -941,7 +941,7 @@
   function formatSimilarityValue(value) {
     const similarity = Number(value);
     if (!Number.isFinite(similarity)) return '';
-    return similarity.toFixed(3);
+    return similarity.toFixed(2);
   }
 
   function nodeTitle(node, meta) {

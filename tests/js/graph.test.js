@@ -55,8 +55,8 @@ test('anchor legend shows ranked nodes with numeric cosine similarity', (t) => {
   assert.equal(legend.dataset.legendMode, 'anchor');
   assert.match(legend.innerHTML, /#1/);
   assert.match(legend.innerHTML, /Dream/);
-  assert.match(legend.innerHTML, /0\.912/);
-  assert.match(legend.innerHTML, /cosine similarity 0\.912/);
+  assert.match(legend.innerHTML, /0\.91/);
+  assert.match(legend.innerHTML, /cosine similarity 0\.91/);
 });
 
 
@@ -95,7 +95,7 @@ test('non-anchor legend lists the six closest pairs in descending similarity ord
   assert.equal(legend.dataset.legendMode, 'clusters');
   assert.match(legend.innerHTML, /Closest pairs/);
   assert.match(legend.innerHTML, /Concept 0 ↔ Concept 2/);
-  assert.match(legend.innerHTML, /0\.980/);
+  assert.match(legend.innerHTML, /0\.98/);
   assert.doesNotMatch(legend.innerHTML, /Concept 6 ↔ Concept 7/);
-  assert.ok(legend.innerHTML.indexOf('0.980') < legend.innerHTML.indexOf('0.910'));
+  assert.ok(legend.innerHTML.indexOf('0.98') < legend.innerHTML.indexOf('0.91'));
 });
