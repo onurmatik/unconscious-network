@@ -53,6 +53,12 @@ class SiteHitsBotMiddlewareTests(SimpleTestCase):
                 _, _, schedule = self.run_middleware(path)
                 schedule.assert_not_called()
 
+    @override_settings(ADMIN_URL="un-admin/")
+    def test_excludes_configured_admin_path(self):
+        _, _, schedule = self.run_middleware("/un-admin/login/")
+
+        schedule.assert_not_called()
+
     def test_keeps_crawler_documents_trackable(self):
         for path, content_type in (
             ("/robots.txt", "application/octet-stream"),

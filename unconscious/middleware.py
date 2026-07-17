@@ -12,7 +12,6 @@ logger = logging.getLogger(__name__)
 
 _executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="sitehits-bot")
 _EXCLUDED_PATH_PREFIXES = (
-    "/admin/",
     "/api/",
     "/static/",
     "/media/",
@@ -102,9 +101,13 @@ def _should_track(request, response):
 
     path = request.path_info.casefold()
     normalized_path = path if path.startswith("/") else f"/{path}"
+    excluded_path_prefixes = (
+        f"/{settings.ADMIN_URL.casefold()}",
+        *_EXCLUDED_PATH_PREFIXES,
+    )
     if any(
         normalized_path == prefix.removesuffix("/") or normalized_path.startswith(prefix)
-        for prefix in _EXCLUDED_PATH_PREFIXES
+        for prefix in excluded_path_prefixes
     ):
         return False
 

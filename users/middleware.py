@@ -1,21 +1,23 @@
 from urllib.parse import urlencode
 
+from django.conf import settings
 from django.http import JsonResponse
 from django.shortcuts import redirect
 from django.urls import reverse
 
 
 class UserHandleMiddleware:
-    EXEMPT_PREFIXES = ("/accounts/", "/admin/", "/static/", "/media/")
+    EXEMPT_PREFIXES = ("/accounts/", "/static/", "/media/")
 
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
         user = request.user
+        exempt_prefixes = (f"/{settings.ADMIN_URL}", *self.EXEMPT_PREFIXES)
         if (
             user.is_authenticated
-            and not any(request.path_info.startswith(prefix) for prefix in self.EXEMPT_PREFIXES)
+            and not any(request.path_info.startswith(prefix) for prefix in exempt_prefixes)
             and not user.has_usable_password()
             and not user.profile.handle
         ):

@@ -44,6 +44,13 @@ def env_path(name, default):
     return path if path.is_absolute() else BASE_DIR / path
 
 
+def env_url_path(name, default):
+    value = os.environ.get(name, default).strip().strip('/')
+    if not value:
+        raise ImproperlyConfigured(f'{name} must contain a non-empty URL path.')
+    return f'{value}/'
+
+
 def env_optional_positive_int(name):
     value = os.environ.get(name, '').strip()
     if not value:
@@ -78,6 +85,7 @@ if not SECRET_KEY:
 
 ALLOWED_HOSTS = env_list('DJANGO_ALLOWED_HOSTS')
 CSRF_TRUSTED_ORIGINS = env_list('DJANGO_CSRF_TRUSTED_ORIGINS')
+ADMIN_URL = env_url_path('DJANGO_ADMIN_URL', 'admin/')
 
 
 # Application definition
@@ -100,6 +108,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'unconscious.middleware.SiteHitsBotMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -180,6 +189,18 @@ USE_TZ = True
 STATIC_URL = 'static/'
 STATICFILES_DIRS = [BASE_DIR / 'static']
 STATIC_ROOT = env_path('DJANGO_STATIC_ROOT', 'staticfiles')
+STORAGES = {
+    'default': {
+        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+    },
+    'staticfiles': {
+        'BACKEND': (
+            'whitenoise.storage.CompressedStaticFilesStorage'
+            if DEBUG
+            else 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+        ),
+    },
+}
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
