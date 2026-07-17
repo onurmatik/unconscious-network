@@ -5,3 +5,5 @@ db.sqlite3
 .idea/
 .DS_Store
 output/semantic-geometry/cache/
+.env
+.env-prod
