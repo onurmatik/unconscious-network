@@ -209,7 +209,7 @@
       layout_distance: Number(distance.layout_distance),
     }));
 
-    renderLegend(container, baseNodes, graphMeta);
+    renderLegend(container, baseNodes, graphMeta, baseDistances);
 
     const svg = d3.select(container).append('svg').attr('role', 'img').attr('aria-label', 'Semantic distance map');
     const root = svg.append('g');
@@ -788,7 +788,7 @@
     });
   }
 
-  function renderLegend(container, nodes, meta = {}) {
+  function renderLegend(container, nodes, meta = {}, distances = []) {
     const legendId = container.dataset.graphLegend;
     if (!legendId) return;
 
@@ -818,9 +818,10 @@
               <span class="mr-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-stone-400">Closest</span>
               <ol class="flex min-w-0 flex-wrap gap-1.5">
                 ${rankedNodes.map((node) => `
-                  <li class="inline-flex max-w-[11rem] items-center gap-1 rounded-full border border-stone-200 bg-paper px-2 py-0.5 text-[11px] font-medium text-stone-700" title="${escapeHtml(node.label)} — anchor rank #${anchorRank(node)}">
+                  <li class="inline-flex max-w-[13rem] items-center gap-1 rounded-full border border-stone-200 bg-paper px-2 py-0.5 text-[11px] font-medium text-stone-700" title="${escapeHtml(node.label)} — anchor rank #${anchorRank(node)}, cosine similarity ${formatSimilarityValue(node.anchor_similarity)}">
                     <span class="shrink-0 text-stone-400">#${anchorRank(node)}</span>
                     <span class="truncate">${escapeHtml(node.label)}</span>
+                    <span class="ml-1 shrink-0 text-[10px] font-normal text-stone-400">${formatSimilarityValue(node.anchor_similarity)}</span>
                   </li>
                 `).join('')}
               </ol>
@@ -834,34 +835,73 @@
     legend.dataset.legendMode = 'clusters';
 
     const conceptSets = setLegendItems(meta);
-    if (conceptSets.length) {
-      legend.innerHTML = `
-        <div class="flex flex-wrap gap-x-4 gap-y-1.5">
-          ${conceptSets.map((conceptSet) => `
-            <div class="flex items-center gap-2">
-              <span class="h-2 w-2 rounded-full" style="background:${safeColor(conceptSet.color)}"></span>
-              <span>${escapeHtml(conceptSet.label)}</span>
-            </div>
-          `).join('')}
-        </div>
-      `;
-      return;
-    }
-
     const clusters = groupedClusterNodes(nodes).map((group) => ({
       id: group.id,
       label: clusterLabel(group.id, meta),
     }));
+    const closestPairs = closestPairRows(nodes, distances);
+    const categoryItems = conceptSets.length
+      ? conceptSets.map((conceptSet) => `
+            <div class="flex items-center gap-2">
+              <span class="h-2 w-2 rounded-full" style="background:${safeColor(conceptSet.color)}"></span>
+              <span>${escapeHtml(conceptSet.label)}</span>
+            </div>
+          `).join('')
+      : clusters.map((cluster) => `
+            <div class="flex items-center gap-2">
+              <span class="h-2 w-2 rounded-full" style="background:${clusterColor(cluster.id)}"></span>
+              <span>${escapeHtml(cluster.label)}</span>
+            </div>
+          `).join('');
+
     legend.innerHTML = `
-      <div class="flex flex-wrap gap-x-4 gap-y-1.5">
-        ${clusters.map((cluster) => `
-          <div class="flex items-center gap-2">
-            <span class="h-2 w-2 rounded-full" style="background:${clusterColor(cluster.id)}"></span>
-            <span>${escapeHtml(cluster.label)}</span>
+      <div class="flex min-w-0 flex-col gap-2">
+        <div class="flex flex-wrap gap-x-4 gap-y-1.5">
+          ${categoryItems}
+        </div>
+        ${closestPairs.length ? `
+          <div class="flex min-w-0 flex-wrap items-center gap-1.5 border-t border-stone-200/70 pt-2">
+            <span class="mr-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-stone-400">Closest pairs</span>
+            <ol class="flex min-w-0 flex-wrap gap-1.5">
+              ${closestPairs.map((pair) => `
+                <li class="inline-flex max-w-[16rem] items-center gap-1.5 rounded-full border border-stone-200 bg-paper px-2 py-0.5 text-[11px] font-medium text-stone-700" title="${escapeHtml(pair.sourceLabel)} ↔ ${escapeHtml(pair.targetLabel)} — cosine similarity ${formatSimilarityValue(pair.similarity)}">
+                  <span class="truncate">${escapeHtml(pair.sourceLabel)} ↔ ${escapeHtml(pair.targetLabel)}</span>
+                  <span class="shrink-0 text-[10px] font-normal text-stone-400">${formatSimilarityValue(pair.similarity)}</span>
+                </li>
+              `).join('')}
+            </ol>
           </div>
-        `).join('')}
+        ` : ''}
       </div>
     `;
+  }
+
+  function closestPairRows(nodes, distances, limit = 6) {
+    const nodesById = new Map(nodes.map((node) => [String(node.id), node]));
+    return distances
+      .map((record) => {
+        const sourceId = String(record.sourceId ?? record.source ?? '');
+        const targetId = String(record.targetId ?? record.target ?? '');
+        const source = nodesById.get(sourceId);
+        const target = nodesById.get(targetId);
+        const similarity = Number(record.similarity);
+        if (!source || !target || sourceId === targetId || !Number.isFinite(similarity)) return null;
+        const labels = [String(source.label || ''), String(target.label || '')].sort((left, right) => (
+          left.localeCompare(right)
+        ));
+        return {
+          sourceLabel: labels[0],
+          targetLabel: labels[1],
+          similarity,
+        };
+      })
+      .filter(Boolean)
+      .sort((left, right) => (
+        right.similarity - left.similarity
+        || left.sourceLabel.localeCompare(right.sourceLabel)
+        || left.targetLabel.localeCompare(right.targetLabel)
+      ))
+      .slice(0, limit);
   }
 
   function setLegendItems(meta) {
@@ -896,6 +936,12 @@
         || String(left.label || '').localeCompare(String(right.label || ''))
       ))
       .slice(0, 6);
+  }
+
+  function formatSimilarityValue(value) {
+    const similarity = Number(value);
+    if (!Number.isFinite(similarity)) return '';
+    return similarity.toFixed(3);
   }
 
   function nodeTitle(node, meta) {
@@ -935,7 +981,10 @@
 
   window.NetworkGraph = {
     render: renderGraph,
+    renderLegend,
     clusterReference,
+    closestPairRows,
+    formatSimilarityValue,
     renderAll() {
       document.querySelectorAll('[data-network-graph]').forEach(renderGraph);
     },
