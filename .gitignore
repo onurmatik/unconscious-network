@@ -2,6 +2,9 @@ __pycache__/
 *.py[cod]
 db.sqlite3
 .venv/
+venv/
+staticfiles/
+media/
 .idea/
 .DS_Store
 output/semantic-geometry/cache/
