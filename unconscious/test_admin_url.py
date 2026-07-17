@@ -13,6 +13,7 @@ class AdminUrlSettingsTests(SimpleTestCase):
             {
                 "DJANGO_SETTINGS_MODULE": "unconscious.settings",
                 "DJANGO_ADMIN_URL": "/un-admin/",
+                "DJANGO_STATIC_URL": "/assets/",
             }
         )
         code = """
@@ -31,6 +32,7 @@ else:
 
 print(json.dumps({
     'admin_url': settings.ADMIN_URL,
+    'static_url': settings.STATIC_URL,
     'admin_app': resolve('/un-admin/').app_name,
     'legacy_admin_resolves': legacy_admin_resolves,
 }))
@@ -49,6 +51,7 @@ print(json.dumps({
             json.loads(result.stdout),
             {
                 "admin_url": "un-admin/",
+                "static_url": "/assets/",
                 "admin_app": "admin",
                 "legacy_admin_resolves": False,
             },
