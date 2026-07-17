@@ -398,9 +398,10 @@ def deploy(c):
     )
     if not app_refuse_manual.failed and app_refuse_manual.stdout.strip().lower() == "yes":
         debug(
-            f"Skipping manual restart for app@{PROJECT_NAME}.service "
-            "because RefuseManualStart=yes"
+            f"Stopping app@{PROJECT_NAME}.service so socket activation "
+            "reloads the deployed code"
         )
+        c.sudo(f"systemctl stop app@{PROJECT_NAME}.service", warn=True)
     else:
         c.sudo(f"systemctl try-restart app@{PROJECT_NAME}.service", warn=True)
     c.sudo(f"systemctl try-restart node@{PROJECT_NAME}.service", warn=True)
