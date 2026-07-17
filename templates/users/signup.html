@@ -8,6 +8,7 @@
     <h1 class="text-4xl font-semibold tracking-normal">Create an account</h1>
     <form method="post" class="mt-8 space-y-5">
       {% csrf_token %}
+      {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
       {{ form.non_field_errors }}
       {% for field in form %}
         <div>

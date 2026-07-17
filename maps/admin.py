@@ -6,6 +6,7 @@ from .models import (
     ConceptMapVersion,
     ConceptNode,
     MapGenerationJob,
+    MapCreationReservation,
     MapOfDaySelection,
 )
 
@@ -83,3 +84,10 @@ class MapGenerationJobAdmin(admin.ModelAdmin):
         "finished_at",
         "updated_at",
     )
+
+
+@admin.register(MapCreationReservation)
+class MapCreationReservationAdmin(admin.ModelAdmin):
+    list_display = ("id", "owner", "job", "concept_map", "created_at")
+    search_fields = ("id", "owner__username", "job__id", "concept_map__public_id")
+    readonly_fields = ("id", "owner", "job", "concept_map", "created_at", "updated_at")

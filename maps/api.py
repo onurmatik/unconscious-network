@@ -6,6 +6,13 @@ from ninja import NinjaAPI, Schema
 from ninja.errors import HttpError
 from pydantic import Field
 
+from .entitlements import (
+    ProRequiredError,
+    attach_reservation_to_job,
+    create_with_entitlement,
+    release_map_creation,
+    reserve_map_creation,
+)
 from .jobs import enqueue_map_generation_job
 from .models import ConceptMap, ConceptMapVersion, MapGenerationJob
 from .services import (
@@ -104,6 +111,18 @@ def _handle_generation_error(exc):
     raise exc
 
 
+def _pro_required_response(request, exc):
+    return api.create_response(
+        request,
+        {
+            "code": "pro_required",
+            "detail": str(exc),
+            "upgrade_url": reverse("pro"),
+        },
+        status=402,
+    )
+
+
 def _draft_relationship_mode(concept_map: ConceptMap, requested_mode: str | None = None) -> str:
     return normalize_relationship_mode(
         requested_mode or concept_map.draft_model_metadata.get("relationship_mode")
@@ -145,12 +164,24 @@ def start_map_generation(request, payload: MapGenerationIn):
     _require_auth(request)
     if not payload.seed.strip():
         raise HttpError(400, "Enter a concept or concept list.")
-    job = MapGenerationJob.objects.create(
-        owner=request.user,
-        operation=MapGenerationJob.OPERATION_CREATE,
-        input_payload={"seed": payload.seed, "anchor": payload.anchor},
-    )
-    enqueue_map_generation_job(job.id)
+    try:
+        reservation = reserve_map_creation(request.user)
+    except ProRequiredError as exc:
+        return _pro_required_response(request, exc)
+    job = None
+    try:
+        job = MapGenerationJob.objects.create(
+            owner=request.user,
+            operation=MapGenerationJob.OPERATION_CREATE,
+            input_payload={"seed": payload.seed, "anchor": payload.anchor},
+        )
+        attach_reservation_to_job(reservation, job)
+        enqueue_map_generation_job(job.id)
+    except Exception:
+        if job is not None:
+            job.delete()
+        release_map_creation(reservation)
+        raise
     return api.create_response(request, _job_payload(job, request.user), status=202)
 
 
@@ -196,24 +227,33 @@ def get_map_generation_job(request, job_id: UUID):
 @api.post("/maps/")
 def create_map(request, payload: MapDraftIn):
     _require_auth(request)
-    try:
+
+    def creator():
         if _has_set_entries(payload.sets):
-            concept_map = create_map_draft_from_seed(
+            return create_map_draft_from_seed(
                 request.user,
                 seed=_items_from_set_entries(payload.sets),
                 anchor=payload.anchor or "",
             )
-        elif payload.seed:
-            concept_map = create_map_draft_from_seed(request.user, seed=payload.seed, anchor=payload.anchor or "")
-        else:
-            concept_map = create_map_draft(
+        if payload.seed:
+            return create_map_draft_from_seed(
                 request.user,
-                title=payload.title,
-                raw_input=payload.concepts,
+                seed=payload.seed,
                 anchor=payload.anchor or "",
-                expand=payload.expand,
-                relationship_mode=normalize_relationship_mode(payload.relationship_mode),
             )
+        return create_map_draft(
+            request.user,
+            title=payload.title,
+            raw_input=payload.concepts,
+            anchor=payload.anchor or "",
+            expand=payload.expand,
+            relationship_mode=normalize_relationship_mode(payload.relationship_mode),
+        )
+
+    try:
+        concept_map = create_with_entitlement(request.user, creator)
+    except ProRequiredError as exc:
+        return _pro_required_response(request, exc)
     except (GraphInputError, OpenAISetupError) as exc:
         _handle_generation_error(exc)
     return draft_payload(concept_map, request.user)
@@ -359,5 +399,11 @@ def fork(request, public_id: UUID, version_number: int):
         concept_map__public_id=public_id,
         version_number=version_number,
     )
-    concept_map = fork_version(version, request.user)
+    try:
+        concept_map = create_with_entitlement(
+            request.user,
+            lambda: fork_version(version, request.user),
+        )
+    except ProRequiredError as exc:
+        return _pro_required_response(request, exc)
     return draft_payload(concept_map, request.user)

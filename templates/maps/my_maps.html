@@ -9,9 +9,9 @@
         <p class="mb-2 text-sm font-medium uppercase tracking-[0.18em] text-moss">Workspace</p>
         <h1 class="font-serif text-4xl text-stone-900">My Maps</h1>
       </div>
-      <a class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-stone-900 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-stone-800 md:w-auto" href="{% url 'maps:new' %}">
-        <i data-lucide="plus"></i>
-        Create Map
+      <a class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-stone-900 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-stone-800 md:w-auto" href="{% if billing.can_create_map %}{% url 'maps:new' %}{% else %}{% url 'pro' %}{% endif %}">
+        <i data-lucide="{% if billing.can_create_map %}plus{% else %}sparkles{% endif %}"></i>
+        {% if billing.can_create_map %}Create Map{% else %}Upgrade to Pro{% endif %}
       </a>
     </div>
 

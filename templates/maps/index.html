@@ -53,13 +53,20 @@
                 Browse Map
               </a>
               {% if request.user.is_authenticated and request.user.id != featured_version.concept_map.owner_id %}
-                <form class="flex-1 sm:flex-none" method="post" action="{% url 'maps:fork' featured_version.concept_map.public_id featured_version.version_number %}">
-                  {% csrf_token %}
-                  <button class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-stone-900 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-stone-800" type="submit">
-                    <i data-lucide="square-pen"></i>
-                    Edit
-                  </button>
-                </form>
+                {% if billing.can_create_map %}
+                  <form class="flex-1 sm:flex-none" method="post" action="{% url 'maps:fork' featured_version.concept_map.public_id featured_version.version_number %}">
+                    {% csrf_token %}
+                    <button class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-stone-900 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-stone-800" type="submit">
+                      <i data-lucide="square-pen"></i>
+                      Edit
+                    </button>
+                  </form>
+                {% else %}
+                  <a class="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-stone-900 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-stone-800 sm:flex-none" href="{% url 'pro' %}">
+                    <i data-lucide="sparkles"></i>
+                    Upgrade to edit
+                  </a>
+                {% endif %}
               {% elif request.user.is_authenticated %}
                 <a class="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-stone-900 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-stone-800 sm:flex-none" href="{% url 'maps:detail' featured_version.concept_map.public_id %}">
                   <i data-lucide="square-pen"></i>
@@ -102,6 +109,21 @@
           <h2 class="font-serif text-3xl text-stone-900">Start a semantic map</h2>
           <p class="mt-3 max-w-xl text-stone-500">Paste a list like cat, dog, fish, or describe a set like pet animals. AI will turn it into an editable draft.</p>
         </div>
+        {% if request.user.is_authenticated and not billing.can_create_map %}
+          <div class="rounded-xl border border-stone-200 bg-stone-50 p-6">
+            <div class="flex items-start gap-4">
+              <span class="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-moss/30 bg-moss/10 text-teal-700"><i data-lucide="sparkles"></i></span>
+              <div>
+                <h3 class="font-serif text-2xl text-stone-900">Your free map is ready to grow</h3>
+                <p class="mt-2 text-sm text-stone-500">Keep refining your existing map, or go Pro to create unlimited new maps and forks.</p>
+                <a class="mt-5 inline-flex items-center gap-2 rounded-lg bg-stone-900 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-stone-800" href="{% url 'pro' %}">
+                  <i data-lucide="zap"></i>
+                  Upgrade to Pro
+                </a>
+              </div>
+            </div>
+          </div>
+        {% else %}
         <form method="post" action="/api/map-generation-jobs/" class="space-y-4" data-map-generation-form data-generation-url="/api/map-generation-jobs/">
           {% csrf_token %}
           <label class="sr-only" for="home-seed">Map seed</label>
@@ -127,6 +149,7 @@
             <p class="mt-2.5 text-xs text-ink/55" data-generation-detail>You can keep this page open while the AI and geometry steps run.</p>
           </div>
         </form>
+        {% endif %}
       </div>
     </section>
 

@@ -6,7 +6,8 @@ from django.conf import settings
 from django.db import close_old_connections
 from django.utils import timezone
 
-from .models import MapGenerationJob
+from .entitlements import finalize_map_creation, release_job_reservation
+from .models import MapCreationReservation, MapGenerationJob
 from .services import (
     GraphInputError,
     OpenAISetupError,
@@ -54,6 +55,7 @@ def run_map_generation_job(job_id: UUID) -> None:
 
     try:
         job = MapGenerationJob.objects.select_related("owner", "concept_map").get(id=job_id)
+        reservation = MapCreationReservation.objects.filter(job=job).first()
         progress_callback = _progress_callback(job_id)
         if job.operation == MapGenerationJob.OPERATION_CREATE:
             concept_map = create_map_draft_from_seed(
@@ -76,6 +78,7 @@ def run_map_generation_job(job_id: UUID) -> None:
         else:
             raise GraphInputError("This map generation job is invalid.")
 
+        finalize_map_creation(reservation, concept_map)
         finished_at = timezone.now()
         MapGenerationJob.objects.filter(id=job_id).update(
             concept_map=concept_map,
@@ -88,9 +91,11 @@ def run_map_generation_job(job_id: UUID) -> None:
         )
     except (GraphInputError, OpenAISetupError) as exc:
         _fail_job(job_id, str(exc))
+        release_job_reservation(job_id)
     except Exception:
         logger.exception("Map generation job %s failed unexpectedly.", job_id)
         _fail_job(job_id, "The map could not be generated. Please try again.")
+        release_job_reservation(job_id)
     finally:
         close_old_connections()
 

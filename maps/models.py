@@ -115,6 +115,35 @@ class MapGenerationJob(models.Model):
         return f"{self.get_operation_display()} ({self.status})"
 
 
+class MapCreationReservation(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="map_creation_reservation",
+    )
+    job = models.OneToOneField(
+        MapGenerationJob,
+        on_delete=models.CASCADE,
+        related_name="creation_reservation",
+        null=True,
+        blank=True,
+    )
+    concept_map = models.OneToOneField(
+        ConceptMap,
+        on_delete=models.CASCADE,
+        related_name="creation_reservation",
+        null=True,
+        blank=True,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        state = "consumed" if self.concept_map_id else "reserved"
+        return f"{self.owner}: {state}"
+
+
 class ConceptMapVersion(models.Model):
     concept_map = models.ForeignKey(ConceptMap, on_delete=models.CASCADE, related_name="versions")
     version_number = models.PositiveIntegerField()

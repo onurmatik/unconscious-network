@@ -372,15 +372,18 @@ def deploy(c):
     run_as_app_user(c, f"{quote(PYTHON_BIN)} manage.py collectstatic --noinput", cwd=PROJECT_DIR)
     run_as_app_user(c, f"{quote(PYTHON_BIN)} manage.py migrate", cwd=PROJECT_DIR)
 
-    debug("Installing frontend dependencies")
-    run_as_app_user(c, "npm ci", cwd=FRONTEND_DIR)
-    debug("Building frontend")
-    build_env_prefix = " ".join(
-        f"{name}={shlex.quote(value)}"
-        for name, value in frontend_build_env.items()
-        if value
-    )
-    run_as_app_user(c, f"{build_env_prefix} npm run build".strip(), cwd=FRONTEND_DIR)
+    if remote_exists(c, f"{FRONTEND_DIR}/package.json"):
+        debug("Installing frontend dependencies")
+        run_as_app_user(c, "npm ci", cwd=FRONTEND_DIR)
+        debug("Building frontend")
+        build_env_prefix = " ".join(
+            f"{name}={shlex.quote(value)}"
+            for name, value in frontend_build_env.items()
+            if value
+        )
+        run_as_app_user(c, f"{build_env_prefix} npm run build".strip(), cwd=FRONTEND_DIR)
+    else:
+        debug("No frontend/package.json found; skipping frontend install and build")
 
     debug("Restarting services (best effort)")
     c.sudo(

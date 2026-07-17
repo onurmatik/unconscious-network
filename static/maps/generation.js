@@ -20,6 +20,16 @@
     return fallback;
   }
 
+  class RequestError extends Error {
+    constructor(message, response, payload) {
+      super(message);
+      this.name = 'RequestError';
+      this.status = response.status;
+      this.code = payload?.code || '';
+      this.upgradeUrl = payload?.upgrade_url || '';
+    }
+  }
+
   async function requestJson(url, options = {}) {
     const response = await fetch(url, {
       credentials: 'same-origin',
@@ -32,7 +42,7 @@
       ...options,
     });
     const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(errorMessage(payload));
+    if (!response.ok) throw new RequestError(errorMessage(payload), response, payload);
     return payload;
   }
 
@@ -135,6 +145,10 @@
         const completed = await waitForJob(job, (state) => updateProgress(progress, state));
         window.location.assign(completed.redirect_url);
       } catch (error) {
+        if (error.code === 'pro_required' && error.upgradeUrl) {
+          window.location.assign(error.upgradeUrl);
+          return;
+        }
         showProgressError(progress, error.message);
         setFormBusy(form, false);
       }

@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from .entitlements import ProRequiredError, create_with_entitlement
 from .models import ConceptMap, ConceptMapVersion, MapOfDaySelection
 from .services import (
     GraphInputError,
@@ -86,11 +87,17 @@ def new_map(request):
         context["seed"] = request.POST.get("seed", "")
         context["anchor"] = request.POST.get("anchor", "")
         try:
-            concept_map = create_map_draft_from_seed(
+            concept_map = create_with_entitlement(
                 request.user,
-                seed=context["seed"],
-                anchor=context["anchor"],
+                lambda: create_map_draft_from_seed(
+                    request.user,
+                    seed=context["seed"],
+                    anchor=context["anchor"],
+                ),
             )
+        except ProRequiredError as exc:
+            messages.info(request, str(exc))
+            return redirect("pro")
         except (GraphInputError, OpenAISetupError) as exc:
             messages.error(request, str(exc))
         else:
@@ -276,7 +283,14 @@ def fork(request, public_id: UUID, version_number: int):
         concept_map__public_id=public_id,
         version_number=version_number,
     )
-    concept_map = fork_version(version, request.user)
+    try:
+        concept_map = create_with_entitlement(
+            request.user,
+            lambda: fork_version(version, request.user),
+        )
+    except ProRequiredError as exc:
+        messages.info(request, str(exc))
+        return redirect("pro")
     messages.success(request, "Private editable draft created.")
     return redirect("maps:detail", public_id=concept_map.public_id)
 
