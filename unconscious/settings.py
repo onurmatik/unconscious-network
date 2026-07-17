@@ -96,6 +96,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'unconscious.middleware.SiteHitsBotMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -178,6 +179,13 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'maps:index'
+
+SITEHITS_BOT_TRACKING_ENABLED = env_bool('SITEHITS_BOT_TRACKING_ENABLED', default=not DEBUG)
+SITEHITS_BOT_EVENTS_URL = 'https://sitehits.io/api/bot-events'
+SITEHITS_BOT_KEY = os.environ.get(
+    'SITEHITS_BOT_KEY',
+    'shb_X9LuqUUAoQQ-o38f_Yql5ALyphZ-4Y4O',
+)
 LOGOUT_REDIRECT_URL = 'maps:index'
 
 EMAIL_BACKEND = os.environ.get(
