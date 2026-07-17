@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.core.validators import MinLengthValidator, RegexValidator
 from django.db import models
 
 
@@ -9,6 +10,22 @@ class UserProfile(models.Model):
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name="profile",
+    )
+    handle = models.CharField(
+        max_length=30,
+        null=True,
+        blank=True,
+        unique=True,
+        validators=[
+            MinLengthValidator(3),
+            RegexValidator(
+                regex=r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])$",
+                message=(
+                    "Use lowercase letters, numbers, and hyphens; "
+                    "start and end with a letter or number."
+                ),
+            ),
+        ],
     )
     display_name = models.CharField(max_length=120, blank=True)
     bio = models.TextField(blank=True)
@@ -27,7 +44,12 @@ class UserProfile(models.Model):
 
     @property
     def public_name(self):
-        return self.display_name or self.user.get_username()
+        return self.handle or self.display_name or "explorer"
+
+    def save(self, *args, **kwargs):
+        if self.handle:
+            self.handle = self.handle.strip().lower()
+        super().save(*args, **kwargs)
 
     @property
     def has_pro_access(self):

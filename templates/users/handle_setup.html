@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+
+{% block title %}Choose your handle | unconscious.network{% endblock %}
+
+{% block content %}
+  <section class="mx-auto w-full max-w-md px-5 py-12" aria-labelledby="handle-title">
+    <div class="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm sm:p-8">
+      <p class="mb-2 text-sm font-medium uppercase tracking-[0.18em] text-moss">Public identity</p>
+      <h1 id="handle-title" class="text-4xl font-semibold tracking-normal">Choose your handle</h1>
+      <p class="mt-3 leading-6 text-stone-600">This is the name shown next to maps you publish. Your email stays private.</p>
+
+      <form method="post" class="mt-8 space-y-5">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ next }}">
+        <div>
+          <label for="id_handle" class="mb-2 block text-sm font-medium text-stone-700">Public handle</label>
+          <div class="flex min-h-12 overflow-hidden rounded-lg border {% if form.handle.errors %}border-rose-400{% else %}border-stone-300{% endif %} bg-white focus-within:border-moss">
+            <span class="grid place-items-center border-r border-stone-200 bg-stone-50 px-3 text-stone-500">@</span>
+            <input id="id_handle" name="handle" value="{{ form.handle.value|default:'' }}" type="text" autocomplete="username" required autofocus minlength="3" maxlength="30" pattern="[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])" class="min-w-0 flex-1 px-3 outline-none" placeholder="your-handle">
+          </div>
+          {% for error in form.handle.errors %}<p class="mt-2 text-sm text-rose-700" role="alert">{{ error }}</p>{% endfor %}
+          <p class="mt-2 text-xs leading-5 text-stone-500">3–30 letters, numbers, or hyphens. It must start and end with a letter or number.</p>
+        </div>
+        <button class="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-stone-900 px-4 font-medium text-white transition-colors hover:bg-stone-800" type="submit">
+          <i data-lucide="arrow-right"></i>
+          Continue
+        </button>
+      </form>
+    </div>
+  </section>
+{% endblock %}

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+
+{% block title %}Google sign-in failed | unconscious.network{% endblock %}
+
+{% block content %}
+  <section class="mx-auto w-full max-w-md px-5 py-12">
+    <div class="rounded-2xl border border-stone-200 bg-white p-8 shadow-sm">
+      <p class="mb-2 text-sm font-medium uppercase tracking-[0.18em] text-rose-600">Authentication error</p>
+      <h1 class="text-4xl font-semibold tracking-normal">Google sign-in failed</h1>
+      <p class="mt-4 leading-6 text-stone-600">We could not complete Google sign-in. Try again or continue with an email magic link.</p>
+      <a href="{% url 'login' %}" class="mt-8 inline-flex min-h-12 w-full items-center justify-center rounded-lg bg-stone-900 px-4 font-medium text-white hover:bg-stone-800">Back to sign in</a>
+    </div>
+  </section>
+{% endblock %}

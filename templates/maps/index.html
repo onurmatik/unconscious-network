@@ -37,7 +37,7 @@
             <div class="flex flex-col gap-1">
               <h2 class="font-serif text-2xl leading-none text-stone-900">{{ featured_version.title }}</h2>
               <div class="flex flex-wrap items-center gap-3 text-sm text-stone-500">
-                <span>by <span class="font-medium text-stone-700">@{{ featured_version.owner.profile.public_name|default:featured_version.owner.username }}</span></span>
+                <span>by <span class="font-medium text-stone-700">@{{ featured_version.owner.profile.public_name }}</span></span>
                 <span class="h-1 w-1 rounded-full bg-stone-300"></span>
                 <span>{{ featured_graph_payload.meta.node_count }} concepts</span>
                 <span class="h-1 w-1 rounded-full bg-stone-300"></span>
@@ -178,7 +178,7 @@
               <div class="flex flex-col gap-1 p-4">
                 <h3 class="truncate font-medium text-stone-900">{{ version.title }}</h3>
                 <div class="flex items-center justify-between text-xs text-stone-500">
-                  <span>@{{ concept_map.owner.profile.public_name|default:concept_map.owner.username }}</span>
+                  <span>@{{ concept_map.owner.profile.public_name }}</span>
                   <span>{{ version.graph_json.meta.node_count }} nodes</span>
                 </div>
               </div>

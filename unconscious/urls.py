@@ -19,14 +19,16 @@ from django.contrib.auth import views as auth_views
 from django.urls import include, path
 
 from maps.api import api
+from users import auth as user_auth
 from users import views as user_views
 
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/', api.urls),
-    path('accounts/login/', auth_views.LoginView.as_view(), name='login'),
+    path('accounts/login/', user_auth.login_view, name='login'),
     path('accounts/logout/', auth_views.LogoutView.as_view(), name='logout'),
     path('accounts/', include('users.urls')),
+    path('accounts/', include('allauth.urls')),
     path('pro/', user_views.pro, name='pro'),
     path('', include('maps.urls')),
 ]

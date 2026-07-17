@@ -9,6 +9,7 @@ gunicorn
 requests
 pillow
 django-sesame
+django-allauth[socialaccount]==65.18.0
 django-widget-tweaks
 django-ses[events]
 

@@ -3,12 +3,9 @@ import logging
 import stripe
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
-from django.urls import reverse
-from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
@@ -23,42 +20,7 @@ from .billing import (
     sync_checkout_session_id,
     webhook_is_configured,
 )
-from .forms import SignUpForm
-
-
 logger = logging.getLogger(__name__)
-
-
-def signup(request):
-    if request.user.is_authenticated:
-        return redirect("maps:index")
-
-    if request.method == "POST":
-        form = SignUpForm(request.POST)
-        if form.is_valid():
-            user = form.save(commit=False)
-            user.email = form.cleaned_data.get("email", "")
-            user.save()
-            profile = user.profile
-            profile.display_name = form.cleaned_data.get("display_name", "")
-            profile.save(update_fields=["display_name", "updated_at"])
-            login(request, user)
-            next_url = request.POST.get("next", "")
-            if next_url and url_has_allowed_host_and_scheme(
-                next_url,
-                allowed_hosts={request.get_host()},
-                require_https=request.is_secure(),
-            ):
-                return redirect(next_url)
-            return redirect("maps:new")
-    else:
-        form = SignUpForm()
-
-    return render(
-        request,
-        "users/signup.html",
-        {"form": form, "next": request.POST.get("next", request.GET.get("next", ""))},
-    )
 
 
 def pro(request):

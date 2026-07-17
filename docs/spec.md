@@ -17,7 +17,9 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
 - Use Django 6 and Django Ninja.
 - Add the primary domain app named `maps`; `unconscious.network` remains the product/domain name.
 - Add a separate `users` app for user profiles.
-- Use Django auth plus `users` profiles for map ownership.
+- Use Django auth plus `users` profiles for map ownership. Public authentication
+  is passwordless through a 10-minute email magic link or Google OAuth; Django
+  admin keeps its username/password login.
 - Keep v1 synchronous; no background job queue is required for the first implementation.
 
 ### Data Model
@@ -25,7 +27,8 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
 - `ConceptMap`: title, UUID public id, owner, optional `forked_from` reference, raw input, expansion flag, model metadata, graph JSON, and `created_at`.
 - `ConceptNode`: label, source type (`user` or `ai_expanded`), embedding vector, and projection metadata.
 - `ConceptEdge`: source, target, similarity, and weight.
-- `UserProfile`: one-to-one profile for Django `User`, used for public display metadata and future profile expansion.
+- `UserProfile`: one-to-one profile for Django `User`, with a unique public
+  handle used for attribution without exposing the account email.
 
 ### API
 

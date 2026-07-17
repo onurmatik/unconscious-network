@@ -89,6 +89,10 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'allauth',
+    'allauth.account',
+    'allauth.socialaccount',
+    'allauth.socialaccount.providers.google',
     'ninja',
     'users',
     'maps',
@@ -101,6 +105,8 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'allauth.account.middleware.AccountMiddleware',
+    'users.middleware.UserHandleMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -177,8 +183,49 @@ STATIC_ROOT = env_path('DJANGO_STATIC_ROOT', 'staticfiles')
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
+AUTHENTICATION_BACKENDS = [
+    'django.contrib.auth.backends.ModelBackend',
+    'sesame.backends.ModelBackend',
+    'allauth.account.auth_backends.AuthenticationBackend',
+]
+
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'maps:index'
+
+SESAME_MAX_AGE = 600
+
+ACCOUNT_ADAPTER = 'users.adapters.UnconsciousAccountAdapter'
+ACCOUNT_LOGIN_METHODS = {'email'}
+ACCOUNT_SIGNUP_FIELDS = ['email*']
+ACCOUNT_EMAIL_VERIFICATION = 'none'
+ACCOUNT_UNIQUE_EMAIL = True
+
+SOCIALACCOUNT_ADAPTER = 'users.adapters.UnconsciousSocialAccountAdapter'
+SOCIALACCOUNT_AUTO_SIGNUP = True
+SOCIALACCOUNT_EMAIL_AUTHENTICATION = True
+SOCIALACCOUNT_EMAIL_AUTHENTICATION_AUTO_CONNECT = True
+SOCIALACCOUNT_LOGIN_ON_GET = True
+
+GOOGLE_OAUTH_CLIENT_ID = os.environ.get('GOOGLE_OAUTH_CLIENT_ID', '')
+GOOGLE_OAUTH_CLIENT_SECRET = os.environ.get('GOOGLE_OAUTH_CLIENT_SECRET', '')
+SOCIALACCOUNT_PROVIDERS = {
+    'google': {
+        'APPS': (
+            [
+                {
+                    'client_id': GOOGLE_OAUTH_CLIENT_ID,
+                    'secret': GOOGLE_OAUTH_CLIENT_SECRET,
+                    'key': '',
+                }
+            ]
+            if GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET
+            else []
+        ),
+        'SCOPE': ['profile', 'email'],
+        'AUTH_PARAMS': {'access_type': 'online'},
+        'OAUTH_PKCE_ENABLED': True,
+    }
+}
 
 SITEHITS_BOT_TRACKING_ENABLED = env_bool('SITEHITS_BOT_TRACKING_ENABLED', default=not DEBUG)
 SITEHITS_BOT_EVENTS_URL = 'https://sitehits.io/api/bot-events'
@@ -187,11 +234,6 @@ SITEHITS_BOT_KEY = os.environ.get(
     'shb_X9LuqUUAoQQ-o38f_Yql5ALyphZ-4Y4O',
 )
 LOGOUT_REDIRECT_URL = 'maps:index'
-
-EMAIL_BACKEND = os.environ.get(
-    'EMAIL_BACKEND',
-    'django.core.mail.backends.console.EmailBackend',
-)
 
 OPENAI_API_KEY = os.environ.get('OPENAI_API_KEY', '')
 COHERE_API_KEY = os.environ.get('COHERE_API_KEY', '')
@@ -231,3 +273,42 @@ STRIPE_PORTAL_CONFIGURATION_ID = os.environ.get('STRIPE_PORTAL_CONFIGURATION_ID'
 AWS_ACCESS_KEY_ID = os.environ.get('AWS_ACCESS_KEY_ID', '')
 AWS_SECRET_ACCESS_KEY = os.environ.get('AWS_SECRET_ACCESS_KEY', '')
 AWS_DEFAULT_REGION = os.environ.get('AWS_DEFAULT_REGION', '')
+
+AWS_SES_ACCESS_KEY_ID = os.environ.get('AWS_SES_ACCESS_KEY_ID') or AWS_ACCESS_KEY_ID
+AWS_SES_SECRET_ACCESS_KEY = os.environ.get('AWS_SES_SECRET_ACCESS_KEY') or AWS_SECRET_ACCESS_KEY
+AWS_SES_REGION_NAME = os.environ.get('AWS_SES_REGION_NAME') or AWS_DEFAULT_REGION
+AWS_SES_REGION_ENDPOINT = os.environ.get('AWS_SES_REGION_ENDPOINT') or (
+    f'email.{AWS_SES_REGION_NAME}.amazonaws.com' if AWS_SES_REGION_NAME else ''
+)
+AWS_SES_CONFIGURATION_SET = os.environ.get('AWS_SES_CONFIGURATION_SET', '') or None
+USE_SES_V2 = env_bool('USE_SES_V2', default=True)
+
+EMAIL_BACKEND = (
+    os.environ.get('DJANGO_EMAIL_BACKEND')
+    or os.environ.get('EMAIL_BACKEND')
+    or (
+        'django.core.mail.backends.console.EmailBackend'
+        if DEBUG
+        else 'django_ses.SESBackend'
+    )
+)
+DEFAULT_FROM_EMAIL = (
+    os.environ.get('DEFAULT_FROM_EMAIL')
+    or 'Unconscious Network <hello@unconscious.network>'
+)
+
+if not DEBUG and EMAIL_BACKEND == 'django_ses.SESBackend':
+    missing_ses_settings = [
+        name
+        for name, value in {
+            'AWS_SES_ACCESS_KEY_ID': AWS_SES_ACCESS_KEY_ID,
+            'AWS_SES_SECRET_ACCESS_KEY': AWS_SES_SECRET_ACCESS_KEY,
+            'AWS_SES_REGION_NAME': AWS_SES_REGION_NAME,
+        }.items()
+        if not value
+    ]
+    if missing_ses_settings:
+        raise ImproperlyConfigured(
+            'django_ses.SESBackend requires production SES settings: '
+            + ', '.join(missing_ses_settings)
+        )
