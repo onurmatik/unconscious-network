@@ -53,10 +53,9 @@ class UserProfile(models.Model):
 
     @property
     def has_pro_access(self):
-        configured_product_id = getattr(settings, "STRIPE_PRO_PRODUCT_ID", "")
         return bool(
-            configured_product_id
-            and self.stripe_product_id == configured_product_id
+            self.stripe_subscription_id
+            and self.stripe_product_id
             and self.stripe_subscription_status in self.PRO_ACCESS_STATUSES
         )
 

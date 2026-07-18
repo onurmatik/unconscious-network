@@ -1,18 +1,25 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import stripe
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from .billing import APP_TAG, process_stripe_event, sync_checkout_session
+from .billing import (
+    APP_TAG,
+    PRO_PLAN_TAG,
+    checkout_is_configured,
+    portal_is_configured,
+    process_stripe_event,
+    sync_checkout_session,
+    sync_checkout_session_id,
+)
 from .models import ProcessedStripeEvent
 
 
 @override_settings(
     STRIPE_SECRET_KEY="sk_test_example",
-    STRIPE_PRO_PRODUCT_ID="prod_unconscious_pro",
-    STRIPE_PRO_PRICE_ID="price_unconscious_monthly",
     STRIPE_WEBHOOK_SECRET="whsec_example",
     STRIPE_PORTAL_CONFIGURATION_ID="bpc_example",
 )
@@ -24,20 +31,24 @@ class BillingTests(TestCase):
             password="test-pass",
         )
 
-    def subscription(self, *, status="active", product_id="prod_unconscious_pro"):
+    def subscription(self, *, status="active", plan=PRO_PLAN_TAG):
         return {
             "id": "sub_unconscious",
             "customer": "cus_unconscious",
             "status": status,
             "cancel_at_period_end": False,
             "current_period_end": 1_800_000_000,
-            "metadata": {"app": APP_TAG, "user_id": str(self.user.pk)},
+            "metadata": {
+                "app": APP_TAG,
+                "plan": plan,
+                "user_id": str(self.user.pk),
+            },
             "items": {
                 "data": [
                     {
                         "price": {
                             "id": "price_unconscious_monthly",
-                            "product": product_id,
+                            "product": "prod_dynamic_pro",
                         }
                     }
                 ]
@@ -46,7 +57,7 @@ class BillingTests(TestCase):
 
     @patch("users.billing.stripe.checkout.Session.create")
     @patch("users.billing.stripe.Customer.create")
-    def test_checkout_creates_customer_and_uses_configured_subscription_price(
+    def test_checkout_creates_customer_and_uses_dynamic_subscription_price(
         self,
         customer_create,
         session_create,
@@ -66,10 +77,26 @@ class BillingTests(TestCase):
         self.assertEqual(kwargs["mode"], "subscription")
         self.assertEqual(
             kwargs["line_items"],
-            [{"price": "price_unconscious_monthly", "quantity": 1}],
+            [
+                {
+                    "price_data": {
+                        "currency": "usd",
+                        "unit_amount": 500,
+                        "recurring": {"interval": "month"},
+                        "product_data": {
+                            "name": "Unconscious Network Pro",
+                            "metadata": {"app": APP_TAG, "plan": PRO_PLAN_TAG},
+                        },
+                    },
+                    "quantity": 1,
+                }
+            ],
         )
         self.assertEqual(kwargs["metadata"]["user_id"], str(self.user.pk))
         self.assertEqual(kwargs["subscription_data"]["metadata"]["app"], APP_TAG)
+        self.assertEqual(
+            kwargs["subscription_data"]["metadata"]["plan"], PRO_PLAN_TAG
+        )
         self.assertIn("{CHECKOUT_SESSION_ID}", kwargs["success_url"])
         self.user.profile.refresh_from_db()
         self.assertEqual(self.user.profile.stripe_customer_id, "cus_unconscious")
@@ -87,6 +114,13 @@ class BillingTests(TestCase):
         customer_create.assert_not_called()
         self.assertEqual(session_create.call_args.kwargs["customer"], "cus_existing")
 
+    def test_checkout_is_configured_with_only_secret_key(self):
+        self.assertTrue(checkout_is_configured())
+
+    @override_settings(STRIPE_SECRET_KEY="")
+    def test_checkout_is_not_configured_without_secret_key(self):
+        self.assertFalse(checkout_is_configured())
+
     @patch("users.billing.stripe.billing_portal.Session.create")
     def test_portal_uses_dedicated_configuration(self, portal_create):
         self.user.profile.stripe_customer_id = "cus_existing"
@@ -102,6 +136,24 @@ class BillingTests(TestCase):
             fetch_redirect_response=False,
         )
         self.assertEqual(portal_create.call_args.kwargs["configuration"], "bpc_example")
+
+    @override_settings(STRIPE_PORTAL_CONFIGURATION_ID="")
+    @patch("users.billing.stripe.billing_portal.Session.create")
+    def test_portal_uses_stripe_default_configuration(self, portal_create):
+        self.user.profile.stripe_customer_id = "cus_existing"
+        self.user.profile.save(update_fields=["stripe_customer_id", "updated_at"])
+        portal_create.return_value = SimpleNamespace(url="https://billing.stripe.test/session")
+        self.client.force_login(self.user)
+
+        response = self.client.post(reverse("users:portal"))
+
+        self.assertRedirects(
+            response,
+            "https://billing.stripe.test/session",
+            fetch_redirect_response=False,
+        )
+        self.assertTrue(portal_is_configured())
+        self.assertNotIn("configuration", portal_create.call_args.kwargs)
 
     def test_subscription_events_grant_pro_and_duplicate_delivery_is_idempotent(self):
         event = {
@@ -120,11 +172,11 @@ class BillingTests(TestCase):
         self.assertEqual(self.user.profile.stripe_subscription_status, "active")
         self.assertEqual(ProcessedStripeEvent.objects.count(), 1)
 
-    def test_wrong_product_never_grants_pro(self):
+    def test_wrong_plan_never_grants_pro(self):
         event = {
-            "id": "evt_other_product",
+            "id": "evt_other_plan",
             "type": "customer.subscription.updated",
-            "data": {"object": self.subscription(product_id="prod_other_app")},
+            "data": {"object": self.subscription(plan="other")},
         }
 
         self.assertTrue(process_stripe_event(event))
@@ -143,6 +195,29 @@ class BillingTests(TestCase):
 
         with self.assertRaisesRegex(Exception, "different user"):
             sync_checkout_session(session, expected_user=self.user)
+
+    @patch("users.billing.stripe.checkout.Session.retrieve")
+    def test_checkout_sync_handles_stripe_objects_without_deep_expansion(self, retrieve):
+        retrieve.return_value = stripe.checkout.Session.construct_from(
+            {
+                "id": "cs_dynamic_pro",
+                "client_reference_id": str(self.user.pk),
+                "metadata": {
+                    "app": APP_TAG,
+                    "plan": PRO_PLAN_TAG,
+                    "user_id": str(self.user.pk),
+                },
+                "subscription": self.subscription(),
+            },
+            "sk_test_example",
+        )
+
+        profile = sync_checkout_session_id("cs_dynamic_pro", self.user)
+
+        retrieve.assert_called_once_with("cs_dynamic_pro", expand=["subscription"])
+        self.assertEqual(profile, self.user.profile)
+        self.user.profile.refresh_from_db()
+        self.assertTrue(self.user.profile.has_pro_access)
 
     @patch("users.views.stripe.Webhook.construct_event", side_effect=ValueError("bad payload"))
     def test_webhook_rejects_invalid_payload(self, _construct_event):

@@ -10,6 +10,11 @@ from .models import ProcessedStripeEvent, UserProfile
 
 
 APP_TAG = "unconscious_network"
+PRO_PLAN_TAG = "pro"
+PRO_PRODUCT_NAME = "Unconscious Network Pro"
+PRO_CURRENCY = "usd"
+PRO_UNIT_AMOUNT = 500
+PRO_INTERVAL = "month"
 
 
 class BillingConfigurationError(Exception):
@@ -36,7 +41,12 @@ def _stripe_id(value) -> str:
 
 def _metadata(obj) -> dict:
     value = _stripe_value(obj, "metadata", {}) or {}
-    return dict(value)
+    if isinstance(value, dict):
+        return dict(value)
+    to_dict = getattr(value, "to_dict", None)
+    if callable(to_dict):
+        return to_dict(recursive=False)
+    return {}
 
 
 def _timestamp(value):
@@ -52,11 +62,7 @@ def _configure_stripe() -> None:
 
 
 def checkout_is_configured() -> bool:
-    return bool(
-        settings.STRIPE_SECRET_KEY
-        and settings.STRIPE_PRO_PRODUCT_ID
-        and settings.STRIPE_PRO_PRICE_ID
-    )
+    return bool(settings.STRIPE_SECRET_KEY)
 
 
 def webhook_is_configured() -> bool:
@@ -64,7 +70,7 @@ def webhook_is_configured() -> bool:
 
 
 def portal_is_configured() -> bool:
-    return bool(settings.STRIPE_SECRET_KEY and settings.STRIPE_PORTAL_CONFIGURATION_ID)
+    return bool(settings.STRIPE_SECRET_KEY)
 
 
 def _customer_for_user(user) -> str:
@@ -90,12 +96,25 @@ def create_checkout_session(request, user):
         raise BillingConfigurationError("Stripe Checkout is not configured.")
     customer_id = _customer_for_user(user)
     pro_url = request.build_absolute_uri(reverse("pro"))
-    metadata = {"app": APP_TAG, "user_id": str(user.pk)}
+    metadata = {"app": APP_TAG, "plan": PRO_PLAN_TAG, "user_id": str(user.pk)}
     return stripe.checkout.Session.create(
         mode="subscription",
         customer=customer_id,
         client_reference_id=str(user.pk),
-        line_items=[{"price": settings.STRIPE_PRO_PRICE_ID, "quantity": 1}],
+        line_items=[
+            {
+                "price_data": {
+                    "currency": PRO_CURRENCY,
+                    "unit_amount": PRO_UNIT_AMOUNT,
+                    "recurring": {"interval": PRO_INTERVAL},
+                    "product_data": {
+                        "name": PRO_PRODUCT_NAME,
+                        "metadata": {"app": APP_TAG, "plan": PRO_PLAN_TAG},
+                    },
+                },
+                "quantity": 1,
+            }
+        ],
         metadata=metadata,
         subscription_data={"metadata": metadata},
         success_url=f"{pro_url}?checkout=success&session_id={{CHECKOUT_SESSION_ID}}",
@@ -111,18 +130,23 @@ def create_customer_portal_session(request, user):
     if not customer_id:
         raise BillingStateError("No Stripe billing account is connected to this user.")
     _configure_stripe()
-    return stripe.billing_portal.Session.create(
-        customer=customer_id,
-        configuration=settings.STRIPE_PORTAL_CONFIGURATION_ID,
-        return_url=request.build_absolute_uri(reverse("pro")),
-    )
+    params = {
+        "customer": customer_id,
+        "return_url": request.build_absolute_uri(reverse("pro")),
+    }
+    if settings.STRIPE_PORTAL_CONFIGURATION_ID:
+        params["configuration"] = settings.STRIPE_PORTAL_CONFIGURATION_ID
+    return stripe.billing_portal.Session.create(**params)
 
 
 def _matching_pro_item(subscription):
+    metadata = _metadata(subscription)
+    if metadata.get("app") != APP_TAG or metadata.get("plan") != PRO_PLAN_TAG:
+        return None, None
     items = _stripe_value(_stripe_value(subscription, "items", {}), "data", []) or []
     for item in items:
         price = _stripe_value(item, "price", {}) or {}
-        if _stripe_id(_stripe_value(price, "product")) == settings.STRIPE_PRO_PRODUCT_ID:
+        if _stripe_id(price) and _stripe_id(_stripe_value(price, "product")):
             return item, price
     return None, None
 
@@ -186,10 +210,7 @@ def sync_subscription(subscription, expected_user=None):
 
 def retrieve_subscription(subscription_id: str):
     _configure_stripe()
-    return stripe.Subscription.retrieve(
-        subscription_id,
-        expand=["items.data.price.product"],
-    )
+    return stripe.Subscription.retrieve(subscription_id)
 
 
 def sync_checkout_session(session, expected_user=None):
@@ -212,7 +233,7 @@ def sync_checkout_session_id(session_id: str, expected_user):
     _configure_stripe()
     session = stripe.checkout.Session.retrieve(
         session_id,
-        expand=["subscription.items.data.price.product"],
+        expand=["subscription"],
     )
     return sync_checkout_session(session, expected_user=expected_user)
 

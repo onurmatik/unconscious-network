@@ -1605,6 +1605,29 @@ class TemplateSmokeTests(TestCase):
         self.assertContains(response, ">Methodology</a>", count=2)
         self.assertNotContains(response, ">About</a>")
 
+    def test_authenticated_shared_navigation_and_profile_menu_are_simplified(self):
+        self.client.force_login(self.owner)
+
+        response = self.client.get(reverse("maps:index"))
+
+        html = response.content.decode()
+        navigation = re.search(r"<nav\b.*?</nav>", html, re.DOTALL).group()
+        profile_menu = re.search(
+            r'<details class="profile-menu relative">.*?</details>',
+            html,
+            re.DOTALL,
+        ).group()
+
+        self.assertNotIn("Browse Atlas", navigation)
+        self.assertNotIn("My Maps", navigation)
+        self.assertIn("Create Map", navigation)
+        self.assertIn("Methodology", navigation)
+        self.assertIn("My Maps", profile_menu)
+        self.assertNotIn("Free · 1 map included", profile_menu)
+        self.assertNotIn("Billing", profile_menu)
+        self.assertContains(response, "document.querySelectorAll('.profile-menu[open]')")
+        self.assertContains(response, "!profileMenu.contains(event.target)")
+
     @patch("maps.services._openai_client", return_value=FakeOpenAI())
     def test_homepage_renders_five_latest_published_maps_as_static_graphs(self, _client):
         published_titles = []

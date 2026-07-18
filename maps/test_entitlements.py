@@ -1,7 +1,7 @@
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.urls import reverse
 
 from .entitlements import (
@@ -14,7 +14,6 @@ from .models import ConceptMap, ConceptMapVersion, MapCreationReservation, MapGe
 from .services import GraphInputError
 
 
-@override_settings(STRIPE_PRO_PRODUCT_ID="prod_unconscious_pro")
 class MapEntitlementTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="free-user", password="test-pass")
@@ -123,10 +122,16 @@ class MapEntitlementTests(TestCase):
     def test_pro_user_can_queue_unlimited_new_maps(self, enqueue_job):
         ConceptMap.objects.create(owner=self.user, draft_title="Existing")
         profile = self.user.profile
+        profile.stripe_subscription_id = "sub_unconscious_pro"
         profile.stripe_product_id = "prod_unconscious_pro"
         profile.stripe_subscription_status = "active"
         profile.save(
-            update_fields=["stripe_product_id", "stripe_subscription_status", "updated_at"]
+            update_fields=[
+                "stripe_subscription_id",
+                "stripe_product_id",
+                "stripe_subscription_status",
+                "updated_at",
+            ]
         )
 
         first = self.client.post(
