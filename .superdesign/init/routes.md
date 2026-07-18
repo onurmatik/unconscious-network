@@ -3,6 +3,7 @@
 ## Django URL Map
 
 - `/` -> `maps.views.index` -> `templates/maps/index.html`
+- `/methodology/` -> `maps.views.methodology` -> `templates/maps/methodology.html`
 - `/maps/new/` -> `maps.views.new_map` -> `templates/maps/new.html`
 - `/maps/<uuid:public_id>/` -> `maps.views.detail` -> `templates/maps/detail.html`
 - `/maps/<uuid:public_id>/versions/<int:version_number>/` -> `maps.views.version_detail` -> `templates/maps/detail.html`

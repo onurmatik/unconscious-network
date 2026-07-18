@@ -3,7 +3,7 @@
 ## Shared Shell
 
 - `templates/base.html`
-  - Sticky global navigation with the two-line `Unconscious Network` / `Mapping our collective unconscious` brand lockup, atlas/create/about links, search affordance, and auth/account controls.
+  - Sticky global navigation with the two-line `Unconscious Network` / `Mapping our collective unconscious` brand lockup, atlas/create/methodology links, search affordance, and auth/account controls.
   - Global message alerts.
   - Footer with the same two-line brand lockup, product statement, and utility links.
 

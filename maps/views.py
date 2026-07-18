@@ -121,6 +121,10 @@ def index(request):
     )
 
 
+def methodology(request):
+    return render(request, "maps/methodology.html")
+
+
 @login_required
 def my_maps(request):
     owned_maps = (

@@ -26,7 +26,7 @@ The brand lockup is always two lines: `Unconscious Network` and `Mapping our col
 
 ## Layout Patterns
 
-- Sticky translucent top nav with the compact two-line brand lockup left, atlas/create/about links centered on desktop, account actions right.
+- Sticky translucent top nav with the compact two-line brand lockup left, atlas/create/methodology links centered on desktop, account actions right.
 - Main content max width: `1440px`, horizontal padding `24px`, vertical rhythm `64px`.
 - Landing starts directly with the five-map editorial grid, without an introductory heading strip or marketing hero: two half-width cards followed by three one-third-width cards on desktop.
 - Landing graph surfaces are white bordered panels with a subtle grid and real, static network previews.

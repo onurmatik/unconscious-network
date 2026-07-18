@@ -22,6 +22,13 @@
   - Extends `templates/base.html`
   - Uses shared form/input/button styling.
 
+## Methodology Page
+
+- `templates/maps/methodology.html`
+  - Extends `templates/base.html`
+  - Explains the contextual embedding, set-centering, all-pairs angular-distance, and classical MDS pipeline.
+  - Uses a responsive all-pairs SVG figure, restrained mathematical notation, and implementation caveats.
+
 ## Auth Pages
 
 - `templates/registration/login.html`

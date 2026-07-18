@@ -6,6 +6,7 @@ app_name = "maps"
 
 urlpatterns = [
     path("", views.index, name="index"),
+    path("methodology/", views.methodology, name="methodology"),
     path("maps/mine/", views.my_maps, name="my_maps"),
     path("maps/new/", views.new_map, name="new"),
     path("maps/<uuid:public_id>/", views.detail, name="detail"),

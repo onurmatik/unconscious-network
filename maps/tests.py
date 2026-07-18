@@ -1583,6 +1583,28 @@ class TemplateSmokeTests(TestCase):
         self.owner = User.objects.create_user(username="owner", password="test-pass")
         self.client = Client()
 
+    def test_methodology_page_explains_the_complete_distance_geometry(self):
+        response = self.client.get(reverse("maps:methodology"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "How a semantic map is made")
+        self.assertContains(response, "Every pair matters")
+        self.assertContains(response, "n(n−1)/2")
+        self.assertContains(response, "Classical MDS")
+        self.assertContains(response, "projection stress")
+        self.assertContains(response, "Visible edges are filtered")
+        self.assertContains(response, "An anchor is only a lens")
+        self.assertContains(response, "Labels may move; nodes do not")
+        self.assertContains(response, "set_centered_angular_mds_v1")
+        self.assertContains(response, 'aria-current="page"')
+
+    def test_shared_navigation_links_to_methodology_instead_of_about(self):
+        response = self.client.get(reverse("maps:index"))
+
+        self.assertContains(response, reverse("maps:methodology"), count=2)
+        self.assertContains(response, ">Methodology</a>", count=2)
+        self.assertNotContains(response, ">About</a>")
+
     @patch("maps.services._openai_client", return_value=FakeOpenAI())
     def test_homepage_renders_five_latest_published_maps_as_static_graphs(self, _client):
         published_titles = []
