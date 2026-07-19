@@ -1,7 +1,7 @@
 import math
 from unittest import TestCase
 
-from .geometry import GeometryInputError, build_semantic_geometry
+from .geometry import MAX_CLUSTER_COUNT, GeometryInputError, build_semantic_geometry
 
 
 class SemanticGeometryTests(TestCase):
@@ -72,6 +72,9 @@ class SemanticGeometryTests(TestCase):
         assignments = {point.label: point.cluster_id for point in result.points}
 
         self.assertEqual(result.metadata["cluster_count"], 2)
+        self.assertEqual(result.metadata["cluster_method"], "average_linkage_silhouette_v1")
+        self.assertEqual(result.metadata["cluster_selection_mode"], "silhouette")
+        self.assertNotIn("requested_cluster_count", result.metadata)
         self.assertGreater(result.metadata["cluster_silhouette"], 0.8)
         self.assertEqual(len({assignments[label] for label in labels[:4]}), 1)
         self.assertEqual(len({assignments[label] for label in labels[4:]}), 1)
@@ -90,6 +93,38 @@ class SemanticGeometryTests(TestCase):
         )
         self.assertEqual(sum(summary.size for summary in result.clusters), len(labels))
 
+    def test_fixed_cluster_count_cuts_strong_hierarchy_at_exact_requested_level(self):
+        labels = [f"item-{index}" for index in range(9)]
+        embeddings = [
+            [10.0, 3.0, 0.0, 0.0],
+            [10.0, 2.9, 0.1, 0.0],
+            [10.0, 3.1, -0.1, 0.0],
+            [10.0, 0.0, 3.0, 0.0],
+            [10.0, 0.1, 2.9, 0.0],
+            [10.0, -0.1, 3.1, 0.0],
+            [10.0, 0.0, 0.0, 3.0],
+            [10.0, 0.0, 0.1, 2.9],
+            [10.0, 0.0, -0.1, 3.1],
+        ]
+
+        result = build_semantic_geometry(embeddings, labels, cluster_count=3)
+        assignments = {point.label: point.cluster_id for point in result.points}
+
+        self.assertEqual(result.metadata["cluster_count"], 3)
+        self.assertEqual(result.metadata["cluster_method"], "average_linkage_fixed_count_v1")
+        self.assertEqual(result.metadata["cluster_selection_mode"], "fixed_count")
+        self.assertEqual(result.metadata["requested_cluster_count"], 3)
+        self.assertGreater(result.metadata["cluster_silhouette"], 0.8)
+        for start in (0, 3, 6):
+            self.assertEqual(
+                len({assignments[label] for label in labels[start : start + 3]}),
+                1,
+            )
+        self.assertEqual(
+            len({assignments[labels[start]] for start in (0, 3, 6)}),
+            3,
+        )
+
     def test_weak_equidistant_structure_stays_in_one_cluster(self):
         result = build_semantic_geometry(
             [
@@ -104,6 +139,73 @@ class SemanticGeometryTests(TestCase):
         self.assertEqual(result.metadata["cluster_count"], 1)
         self.assertEqual({point.cluster_id for point in result.points}, {0})
         self.assertLess(result.metadata["cluster_silhouette"], result.metadata["cluster_min_silhouette"])
+
+    def test_fixed_cluster_count_bypasses_silhouette_threshold_for_weak_structure(self):
+        result = build_semantic_geometry(
+            [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+                [0.0, 0.0, 0.0, 1.0],
+            ],
+            ["item-a", "item-b", "item-c", "item-d"],
+            cluster_count=2,
+        )
+
+        self.assertEqual(result.metadata["cluster_count"], 2)
+        self.assertEqual(len({point.cluster_id for point in result.points}), 2)
+        self.assertLess(
+            result.metadata["cluster_silhouette"],
+            result.metadata["cluster_min_silhouette"],
+        )
+
+    def test_fixed_cluster_count_one_returns_single_cluster_with_diagnostic_silhouette(self):
+        result = build_semantic_geometry(
+            [
+                [10.0, 2.0, 0.0],
+                [10.0, 1.8, 0.2],
+                [10.0, -2.0, 0.0],
+                [10.0, -1.8, -0.2],
+            ],
+            ["item-a", "item-b", "item-c", "item-d"],
+            cluster_count=1,
+        )
+
+        self.assertEqual(result.metadata["cluster_count"], 1)
+        self.assertEqual(result.metadata["cluster_silhouette"], 0.0)
+        self.assertEqual({point.cluster_id for point in result.points}, {0})
+
+    def test_fixed_cluster_count_validates_public_max_item_bounds_and_bool(self):
+        embeddings = [
+            [1.0 if axis == index else 0.0 for axis in range(MAX_CLUSTER_COUNT)]
+            for index in range(MAX_CLUSTER_COUNT)
+        ]
+        labels = [f"item-{index}" for index in range(MAX_CLUSTER_COUNT)]
+
+        self.assertEqual(MAX_CLUSTER_COUNT, 6)
+        result = build_semantic_geometry(
+            embeddings,
+            labels,
+            cluster_count=MAX_CLUSTER_COUNT,
+        )
+        self.assertEqual(result.metadata["cluster_count"], MAX_CLUSTER_COUNT)
+        self.assertTrue(all(cluster.size == 1 for cluster in result.clusters))
+
+        for invalid_count in (True, False, 1.5, "2", 0, -1, MAX_CLUSTER_COUNT + 1):
+            with self.subTest(cluster_count=invalid_count):
+                with self.assertRaises(GeometryInputError):
+                    build_semantic_geometry(
+                        embeddings,
+                        labels,
+                        cluster_count=invalid_count,
+                    )
+
+        with self.assertRaises(GeometryInputError):
+            build_semantic_geometry(
+                embeddings[:3],
+                labels[:3],
+                cluster_count=4,
+            )
 
     def test_projection_and_pairwise_layout_are_deterministic_under_input_reordering(self):
         labels = [f"item-{index}" for index in range(8)]
@@ -150,6 +252,45 @@ class SemanticGeometryTests(TestCase):
         self.assertEqual(
             [(cluster.id, cluster.exemplar_id, cluster.member_ids) for cluster in forward.clusters],
             [(cluster.id, cluster.exemplar_id, cluster.member_ids) for cluster in reverse.clusters],
+        )
+
+    def test_fixed_cluster_count_is_deterministic_under_input_reordering(self):
+        labels = [f"item-{index}" for index in range(8)]
+        ids = [f"node-{index}" for index in range(8)]
+        embeddings = [
+            [10.0, 2.0, 0.0],
+            [10.0, 1.8, 0.2],
+            [10.0, 2.2, -0.2],
+            [10.0, 1.9, -0.1],
+            [10.0, -2.0, 0.0],
+            [10.0, -1.8, -0.2],
+            [10.0, -2.2, 0.2],
+            [10.0, -1.9, 0.1],
+        ]
+        forward = build_semantic_geometry(
+            embeddings,
+            labels,
+            ids=ids,
+            cluster_count=3,
+        )
+        reverse = build_semantic_geometry(
+            list(reversed(embeddings)),
+            list(reversed(labels)),
+            ids=list(reversed(ids)),
+            cluster_count=3,
+        )
+
+        self.assertEqual(
+            {point.id: point.cluster_id for point in forward.points},
+            {point.id: point.cluster_id for point in reverse.points},
+        )
+        self.assertEqual(
+            [(cluster.id, cluster.exemplar_id, cluster.member_ids) for cluster in forward.clusters],
+            [(cluster.id, cluster.exemplar_id, cluster.member_ids) for cluster in reverse.clusters],
+        )
+        self.assertEqual(
+            forward.metadata["cluster_silhouette"],
+            reverse.metadata["cluster_silhouette"],
         )
 
     def test_small_sets_use_explicit_raw_normalized_policy(self):

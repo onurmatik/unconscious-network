@@ -4,7 +4,7 @@ from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from ninja import NinjaAPI, Schema
 from ninja.errors import HttpError
-from pydantic import Field
+from pydantic import Field, StrictInt
 
 from .entitlements import (
     ProRequiredError,
@@ -16,7 +16,9 @@ from .entitlements import (
 from .jobs import enqueue_map_generation_job
 from .models import ConceptMap, ConceptMapVersion, MapGenerationJob
 from .services import (
+    ClusterNamingError,
     DEFAULT_RELATIONSHIP_MODE,
+    DraftConflictError,
     GraphInputError,
     OpenAISetupError,
     create_map_draft,
@@ -28,6 +30,7 @@ from .services import (
     normalize_relationship_mode,
     parse_concepts,
     publish_map,
+    recluster_map_draft,
     remove_map_draft_element,
     update_map_draft,
     update_map_draft_clusters,
@@ -71,7 +74,8 @@ class DraftClusterIn(Schema):
 
 
 class DraftClustersIn(Schema):
-    clusters: list[DraftClusterIn] = Field(default_factory=list)
+    clusters: list[DraftClusterIn] | None = None
+    cluster_count: StrictInt | None = None
 
 
 class MapGenerationIn(Schema):
@@ -104,7 +108,7 @@ def _owned_map_or_403(public_id: UUID, user):
 
 
 def _handle_generation_error(exc):
-    if isinstance(exc, OpenAISetupError):
+    if isinstance(exc, (ClusterNamingError, OpenAISetupError)):
         raise HttpError(503, str(exc))
     if isinstance(exc, GraphInputError):
         raise HttpError(400, str(exc))
@@ -308,12 +312,24 @@ def update_draft_clusters(request, public_id: UUID, payload: DraftClustersIn):
     _require_auth(request)
     concept_map = _owned_map_or_403(public_id, request.user)
     try:
-        concept_map = update_map_draft_clusters(
-            concept_map,
-            clusters=[cluster.model_dump() for cluster in payload.clusters],
-        )
-    except GraphInputError as exc:
-        raise HttpError(400, str(exc))
+        has_clusters = payload.clusters is not None
+        has_cluster_count = payload.cluster_count is not None
+        if has_clusters == has_cluster_count:
+            raise GraphInputError("Provide exactly one of clusters or cluster_count.")
+        if payload.cluster_count is not None:
+            concept_map = recluster_map_draft(
+                concept_map,
+                cluster_count=payload.cluster_count,
+            )
+        else:
+            concept_map = update_map_draft_clusters(
+                concept_map,
+                clusters=[cluster.model_dump() for cluster in (payload.clusters or [])],
+            )
+    except DraftConflictError as exc:
+        raise HttpError(409, str(exc))
+    except (ClusterNamingError, GraphInputError, OpenAISetupError) as exc:
+        _handle_generation_error(exc)
     return draft_payload(concept_map, request.user)
 
 

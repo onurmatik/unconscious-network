@@ -10,12 +10,18 @@ from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
 
-from .geometry import GeometryInputError, SemanticGeometryResult, build_semantic_geometry
+from .geometry import (
+    MAX_CLUSTER_COUNT,
+    GeometryInputError,
+    SemanticGeometryResult,
+    build_semantic_geometry,
+)
 from .models import (
     ConceptEdge,
     ConceptMap,
     ConceptMapVersion,
     ConceptNode,
+    MapGenerationJob,
 )
 
 
@@ -112,6 +118,14 @@ class GraphInputError(ValueError):
 
 
 class OpenAISetupError(RuntimeError):
+    pass
+
+
+class ClusterNamingError(RuntimeError):
+    pass
+
+
+class DraftConflictError(RuntimeError):
     pass
 
 
@@ -1058,12 +1072,15 @@ def cosine_similarity(a: list[float], b: list[float]) -> float:
 def semantic_geometry_for_embeddings(
     embeddings: list[list[float]],
     labels: list[str],
+    *,
+    cluster_count: int | None = None,
 ) -> SemanticGeometryResult:
     try:
         return build_semantic_geometry(
             embeddings,
             labels,
             ids=[str(index) for index in range(len(embeddings))],
+            cluster_count=cluster_count,
         )
     except GeometryInputError as exc:
         raise GraphInputError(str(exc)) from exc
@@ -2518,6 +2535,7 @@ def remove_map_draft_element(concept_map: ConceptMap, *, element_index: int) -> 
     _apply_semantic_geometry_to_node_records(remaining_records, geometry)
     _refresh_node_degrees(remaining_records, remaining_edges)
     model_metadata.update(geometry.metadata)
+    model_metadata.pop("requested_cluster_count", None)
     cluster_metadata, cluster_labels_stale = _cluster_metadata_after_local_item_change(
         geometry,
         previous_clusters,
@@ -2670,10 +2688,17 @@ def update_map_draft_clusters(
             "cluster_label_version": MANUAL_CLUSTER_LABEL_VERSION,
         }
     )
-    model_metadata.pop("cluster_labels_stale", None)
-    model_metadata.pop("cluster_silhouette", None)
-    graph_json.setdefault("meta", {}).pop("cluster_silhouette", None)
-    graph_json["meta"].update(model_metadata)
+    graph_meta = graph_json.setdefault("meta", {})
+    for key in (
+        "cluster_labels_stale",
+        "cluster_min_silhouette",
+        "cluster_selection_mode",
+        "cluster_silhouette",
+        "requested_cluster_count",
+    ):
+        model_metadata.pop(key, None)
+        graph_meta.pop(key, None)
+    graph_meta.update(model_metadata)
     strict_graph_json_payload(graph_json, node_records)
 
     concept_map.draft_model_metadata = model_metadata
@@ -2690,6 +2715,176 @@ def update_map_draft_clusters(
         ]
     )
     return concept_map
+
+
+def recluster_map_draft(
+    concept_map: ConceptMap,
+    *,
+    cluster_count: int,
+    client: Any | None = None,
+) -> ConceptMap:
+    """Recompute only a draft's cluster memberships and AI-authored labels."""
+
+    starting_draft_updated_at = concept_map.draft_updated_at
+    active_job_statuses = (
+        MapGenerationJob.STATUS_QUEUED,
+        MapGenerationJob.STATUS_RUNNING,
+    )
+    if MapGenerationJob.objects.filter(
+        concept_map_id=concept_map.pk,
+        status__in=active_job_statuses,
+    ).exists():
+        raise DraftConflictError("This draft is already being regenerated.")
+
+    node_records = deepcopy(concept_map.draft_node_records or [])
+    graph_json = deepcopy(concept_map.draft_graph_json or {})
+    strict_graph_json_payload(graph_json, node_records)
+
+    maximum_cluster_count = min(MAX_CLUSTER_COUNT, len(node_records))
+    if (
+        not isinstance(cluster_count, int)
+        or isinstance(cluster_count, bool)
+        or cluster_count < 1
+        or cluster_count > maximum_cluster_count
+    ):
+        raise GraphInputError(
+            f"Cluster count must be between 1 and {maximum_cluster_count}."
+        )
+
+    embeddings = _embeddings_from_node_records(node_records)
+    terms = _terms_from_draft_node_records(node_records)
+    geometry = semantic_geometry_for_embeddings(
+        embeddings,
+        [term.label for term in terms],
+        cluster_count=cluster_count,
+    )
+    try:
+        cluster_interpretations = interpret_semantic_clusters(
+            geometry,
+            terms,
+            title=concept_map.draft_title,
+            raw_input=concept_map.draft_raw_input,
+            client=client or _openai_client(),
+        )
+    except GraphInputError as exc:
+        raise ClusterNamingError(
+            "Clusters could not be named right now. Please try again."
+        ) from exc
+
+    cluster_by_node_id = {
+        str(record.get("index", index)): point.cluster_id
+        for index, (record, point) in enumerate(
+            zip(node_records, geometry.points, strict=True)
+        )
+    }
+    for index, record in enumerate(node_records):
+        record["cluster"] = geometry.points[index].cluster_id
+
+    graph_nodes = graph_json.get("nodes") or []
+    graph_nodes_by_id = {
+        str(node.get("id")): node
+        for node in graph_nodes
+        if isinstance(node, dict)
+    }
+    if set(graph_nodes_by_id) != set(cluster_by_node_id):
+        raise GraphInputError("Persisted graph nodes do not match their node records.")
+    for node_id, resolved_cluster_id in cluster_by_node_id.items():
+        graph_nodes_by_id[node_id]["cluster"] = resolved_cluster_id
+
+    cluster_metadata = {
+        key: deepcopy(value)
+        for key, value in geometry.metadata.items()
+        if key.startswith("cluster_") or key == "requested_cluster_count"
+    }
+    cluster_metadata.update(
+        {
+            "clusters": _geometry_cluster_metadata(geometry, cluster_interpretations),
+            "cluster_label_version": CLUSTER_LABEL_VERSION,
+        }
+    )
+    model_metadata = deepcopy(concept_map.draft_model_metadata or {})
+    _replace_cluster_metadata(model_metadata, cluster_metadata)
+    graph_meta = graph_json.setdefault("meta", {})
+    if not isinstance(graph_meta, dict):
+        raise GraphInputError("Semantic graph metadata is invalid.")
+    _replace_cluster_metadata(graph_meta, cluster_metadata)
+    strict_graph_json_payload(graph_json, node_records)
+
+    saved_at = timezone.now()
+    with transaction.atomic():
+        if MapGenerationJob.objects.filter(
+            concept_map_id=concept_map.pk,
+            status__in=active_job_statuses,
+        ).exists():
+            raise DraftConflictError("This draft is already being regenerated.")
+        updated_count = ConceptMap.objects.filter(
+            pk=concept_map.pk,
+            draft_updated_at=starting_draft_updated_at,
+        ).update(
+            draft_model_metadata=model_metadata,
+            draft_graph_json=graph_json,
+            draft_node_records=node_records,
+            draft_updated_at=saved_at,
+            updated_at=saved_at,
+        )
+        if updated_count != 1:
+            raise DraftConflictError(
+                "This draft changed while clusters were being created. "
+                "Review the latest draft and try again."
+            )
+
+    concept_map.draft_model_metadata = model_metadata
+    concept_map.draft_graph_json = graph_json
+    concept_map.draft_node_records = node_records
+    concept_map.draft_updated_at = saved_at
+    concept_map.updated_at = saved_at
+    return concept_map
+
+
+def _terms_from_draft_node_records(
+    node_records: list[dict[str, Any]],
+) -> list[ConceptTerm]:
+    terms: list[ConceptTerm] = []
+    for record in node_records:
+        if not isinstance(record, dict):
+            raise GraphInputError("Every draft item must be an object.")
+        label = clean_label(str(record.get("label") or ""))
+        if not label:
+            raise GraphInputError("Every draft item needs a label.")
+        projection = (
+            record.get("projection_metadata")
+            if isinstance(record.get("projection_metadata"), dict)
+            else {}
+        )
+        terms.append(
+            ConceptTerm(
+                label=label,
+                normalized_label=normalize_label(label),
+                source_type=normalize_source_type(
+                    str(record.get("source_type") or "")
+                ),
+                description=clean_description(
+                    str(record.get("description") or projection.get("description") or "")
+                ),
+                relation_type=normalize_relation_type(
+                    str(record.get("relation_type") or projection.get("relation_type") or "")
+                ),
+                set_id=record_set_id(record),
+                set_label=record_set_label(record),
+                set_color=record_set_color(record),
+            )
+        )
+    return terms
+
+
+def _replace_cluster_metadata(
+    metadata: dict[str, Any],
+    cluster_metadata: dict[str, Any],
+) -> None:
+    for key in list(metadata):
+        if key == "clusters" or key == "requested_cluster_count" or key.startswith("cluster_"):
+            metadata.pop(key, None)
+    metadata.update(deepcopy(cluster_metadata))
 
 
 def _refresh_node_degrees(

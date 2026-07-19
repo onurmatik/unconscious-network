@@ -17,7 +17,7 @@ GeometryId: TypeAlias = str | int
 _EPSILON = 1e-12
 _CENTERING_MIN_ITEMS = 4
 _DISPLAY_MAX_RADIUS = 0.52
-_MAX_CLUSTER_COUNT = 6
+MAX_CLUSTER_COUNT = 6
 # Homogeneous concept sets naturally have modest absolute silhouette values:
 # the common set meaning has already been removed and the remaining facets can
 # overlap.  The threshold is calibrated against the repository's animal,
@@ -141,15 +141,19 @@ def build_semantic_geometry(
     labels: Sequence[str],
     *,
     ids: Sequence[GeometryId] | None = None,
+    cluster_count: int | None = None,
 ) -> SemanticGeometryResult:
     """Build relative distances, a 2D projection, and geometric clusters.
 
     Inputs are reordered internally by a stable, content-derived key so that
     projection orientation, cluster ids, and exemplars do not depend on caller
     order.  Results are returned in caller order and retain caller indices.
+    When ``cluster_count`` is supplied, the deterministic average-linkage
+    hierarchy is cut at exactly that count instead of using silhouette selection.
     """
 
     items = _validate_and_normalize_inputs(embeddings, labels, ids)
+    _validate_cluster_count(cluster_count, len(items))
     canonical_items = sorted(items, key=_item_key)
     raw_vectors = [item.vector for item in canonical_items]
     relative_vectors, centering_applied = _relative_vectors(raw_vectors)
@@ -163,7 +167,11 @@ def build_semantic_geometry(
     if len({(_clean_float(x), _clean_float(y)) for x, y in coordinates}) < 2:
         raise GeometryInputError("Semantic MDS projection is degenerate.")
 
-    partition, silhouette = _select_partition(layout_distance_matrix, canonical_items)
+    partition, silhouette = _select_partition(
+        layout_distance_matrix,
+        canonical_items,
+        cluster_count=cluster_count,
+    )
     cluster_ids_by_canonical_index, summaries = _summarize_clusters(
         partition,
         layout_distance_matrix,
@@ -234,11 +242,20 @@ def build_semantic_geometry(
         "neighbor_preservation_at_3": _clean_float(neighbor_preservation),
         "neighbor_preservation_k": neighbor_k,
         "coordinate_max_radius": _DISPLAY_MAX_RADIUS,
-        "cluster_method": "average_linkage_silhouette_v1",
+        "cluster_method": (
+            "average_linkage_fixed_count_v1"
+            if cluster_count is not None
+            else "average_linkage_silhouette_v1"
+        ),
+        "cluster_selection_mode": (
+            "fixed_count" if cluster_count is not None else "silhouette"
+        ),
         "cluster_count": len(summaries),
         "cluster_silhouette": _clean_float(silhouette),
         "cluster_min_silhouette": _MIN_CLUSTER_SILHOUETTE,
     }
+    if cluster_count is not None:
+        metadata["requested_cluster_count"] = cluster_count
 
     return SemanticGeometryResult(
         points=tuple(point_by_original_index[index] for index in range(len(items))),
@@ -246,6 +263,19 @@ def build_semantic_geometry(
         clusters=tuple(summaries),
         metadata=metadata,
     )
+
+
+def _validate_cluster_count(cluster_count: int | None, item_count: int) -> None:
+    if cluster_count is None:
+        return
+    if isinstance(cluster_count, bool) or not isinstance(cluster_count, int):
+        raise GeometryInputError("cluster_count must be an integer, not a boolean.")
+
+    maximum = min(MAX_CLUSTER_COUNT, item_count)
+    if cluster_count < 1 or cluster_count > maximum:
+        raise GeometryInputError(
+            f"cluster_count must be between 1 and {maximum} for this set."
+        )
 
 
 def _validate_and_normalize_inputs(
@@ -519,13 +549,20 @@ def _canonicalize_and_scale_coordinates(
 def _select_partition(
     distance_matrix: Sequence[Sequence[float]],
     items: Sequence[_Item],
+    *,
+    cluster_count: int | None = None,
 ) -> tuple[list[tuple[int, ...]], float]:
     size = len(distance_matrix)
-    if size < 3:
+    if cluster_count == 1:
+        return [tuple(range(size))], 0.0
+    if cluster_count is None and size < 3:
         return [tuple(range(size))], 0.0
 
-    maximum_k = min(_MAX_CLUSTER_COUNT, size - 1, max(2, size // 2))
-    candidate_ks = set(range(2, maximum_k + 1))
+    if cluster_count is None:
+        maximum_k = min(MAX_CLUSTER_COUNT, size - 1, max(2, size // 2))
+        candidate_ks = set(range(2, maximum_k + 1))
+    else:
+        candidate_ks = {cluster_count}
     clusters: list[tuple[int, ...]] = [(index,) for index in range(size)]
     partitions: dict[int, list[tuple[int, ...]]] = {}
 
@@ -568,6 +605,8 @@ def _select_partition(
         return [tuple(range(size))], 0.0
 
     best_score, _, best_partition = min(scored, key=lambda value: (-value[0], value[1]))
+    if cluster_count is not None:
+        return best_partition, best_score
     if best_score < _MIN_CLUSTER_SILHOUETTE:
         return [tuple(range(size))], best_score
     return best_partition, best_score

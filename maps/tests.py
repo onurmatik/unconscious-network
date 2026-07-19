@@ -15,8 +15,10 @@ from django.urls import reverse
 from .jobs import run_map_generation_job
 from .models import ConceptMap, ConceptMapVersion, MapGenerationJob
 from .services import (
+    ClusterNamingError,
     ConceptTerm,
     CLUSTER_LABEL_VERSION,
+    DraftConflictError,
     EXPANSION_MODE_CONTEXTUAL_HYBRID,
     GraphInputError,
     MANUAL_CLUSTER_LABEL_VERSION,
@@ -36,6 +38,7 @@ from .services import (
     embed_terms,
     parse_concepts,
     publish_map,
+    recluster_map_draft,
     remove_map_draft_element,
     resolve_embedding_config,
     semantic_geometry_for_embeddings,
@@ -1096,6 +1099,150 @@ class GraphServiceTests(TestCase):
         self.assertNotIn("cluster_silhouette", concept_map.draft_model_metadata)
 
     @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_recluster_draft_uses_stored_geometry_and_names_exact_target_count(self, _client):
+        owner = User.objects.create_user(username="auto-cluster-owner", password="test-pass")
+        concept_map = create_map_draft_from_seed(
+            owner,
+            seed="cat, dog, fish",
+            anchor="freedom",
+        )
+        update_map_draft_clusters(
+            concept_map,
+            clusters=[
+                {
+                    "id": 0,
+                    "label": "All concepts",
+                    "member_ids": ["0", "1", "2"],
+                }
+            ],
+        )
+        concept_map.refresh_from_db()
+        graph_before = deepcopy(concept_map.draft_graph_json)
+        records_before = deepcopy(concept_map.draft_node_records)
+        edges_before = deepcopy(concept_map.draft_edge_records)
+        embedding_requests_before = deepcopy(_client.return_value.embeddings.requests)
+
+        recluster_map_draft(concept_map, cluster_count=3)
+
+        concept_map.refresh_from_db()
+        graph_after = concept_map.draft_graph_json
+        metadata = concept_map.draft_model_metadata
+        self.assertEqual(metadata["cluster_count"], 3)
+        self.assertEqual(metadata["cluster_method"], "average_linkage_fixed_count_v1")
+        self.assertEqual(metadata["cluster_selection_mode"], "fixed_count")
+        self.assertEqual(metadata["requested_cluster_count"], 3)
+        self.assertIn("cluster_silhouette", metadata)
+        self.assertEqual(len(metadata["clusters"]), 3)
+        self.assertTrue(
+            all(
+                cluster["label_source"] == CLUSTER_LABEL_VERSION
+                and cluster["label"]
+                and cluster["rationale"]
+                for cluster in metadata["clusters"]
+            )
+        )
+        self.assertEqual(
+            {record["cluster"] for record in concept_map.draft_node_records},
+            {0, 1, 2},
+        )
+        self.assertEqual(
+            [node["cluster"] for node in graph_after["nodes"]],
+            [record["cluster"] for record in concept_map.draft_node_records],
+        )
+
+        def without_cluster_metadata(values):
+            return {
+                key: value
+                for key, value in values.items()
+                if key != "clusters"
+                and key != "requested_cluster_count"
+                and not key.startswith("cluster_")
+            }
+
+        self.assertEqual(graph_after["edges"], graph_before["edges"])
+        self.assertEqual(graph_after["distances"], graph_before["distances"])
+        self.assertEqual(concept_map.draft_edge_records, edges_before)
+        self.assertEqual(
+            without_cluster_metadata(graph_after["meta"]),
+            without_cluster_metadata(graph_before["meta"]),
+        )
+        for node_before, node_after in zip(graph_before["nodes"], graph_after["nodes"], strict=True):
+            self.assertEqual(
+                {key: value for key, value in node_after.items() if key != "cluster"},
+                {key: value for key, value in node_before.items() if key != "cluster"},
+            )
+        for record_before, record_after in zip(
+            records_before,
+            concept_map.draft_node_records,
+            strict=True,
+        ):
+            self.assertEqual(record_after["projection_metadata"], record_before["projection_metadata"])
+            self.assertEqual(record_after["embedding_vector"], record_before["embedding_vector"])
+        self.assertEqual(_client.return_value.embeddings.requests, embedding_requests_before)
+        strict_graph_json_payload(graph_after, concept_map.draft_node_records)
+
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_recluster_draft_is_atomic_when_automatic_naming_fails(self, _client):
+        owner = User.objects.create_user(username="failed-cluster-owner", password="test-pass")
+        concept_map = create_map_draft_from_seed(owner, seed="cat, dog, fish")
+        update_map_draft_clusters(
+            concept_map,
+            clusters=[
+                {
+                    "id": 0,
+                    "label": "All concepts",
+                    "member_ids": ["0", "1", "2"],
+                }
+            ],
+        )
+        concept_map.refresh_from_db()
+        snapshot = {
+            "graph": deepcopy(concept_map.draft_graph_json),
+            "metadata": deepcopy(concept_map.draft_model_metadata),
+            "records": deepcopy(concept_map.draft_node_records),
+            "updated_at": concept_map.draft_updated_at,
+        }
+
+        class FailingResponses:
+            def create(self, **_kwargs):
+                raise RuntimeError("label service unavailable")
+
+        with self.assertRaisesRegex(ClusterNamingError, "could not be named"):
+            recluster_map_draft(
+                concept_map,
+                cluster_count=3,
+                client=SimpleNamespace(responses=FailingResponses()),
+            )
+
+        concept_map.refresh_from_db()
+        self.assertEqual(concept_map.draft_graph_json, snapshot["graph"])
+        self.assertEqual(concept_map.draft_model_metadata, snapshot["metadata"])
+        self.assertEqual(concept_map.draft_node_records, snapshot["records"])
+        self.assertEqual(concept_map.draft_updated_at, snapshot["updated_at"])
+
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_recluster_draft_rejects_a_stale_draft_revision(self, _client):
+        owner = User.objects.create_user(username="stale-cluster-owner", password="test-pass")
+        concept_map = create_map_draft_from_seed(owner, seed="cat, dog, fish")
+        stale_map = ConceptMap.objects.get(pk=concept_map.pk)
+
+        current_map = ConceptMap.objects.get(pk=concept_map.pk)
+        update_map_draft_title(current_map, title="Newest draft title")
+        current_map.refresh_from_db()
+        latest_graph = deepcopy(current_map.draft_graph_json)
+
+        with self.assertRaisesRegex(DraftConflictError, "draft changed"):
+            recluster_map_draft(
+                stale_map,
+                cluster_count=3,
+                client=SeedOpenAI(),
+            )
+
+        current_map.refresh_from_db()
+        self.assertEqual(current_map.draft_title, "Newest draft title")
+        self.assertEqual(current_map.draft_graph_json, latest_graph)
+
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
     def test_update_draft_title_does_not_regenerate_graph(self, _client):
         owner = User.objects.create_user(username="rename-owner", password="test-pass")
         concept_map = create_map_draft(owner, title="Old", raw_input="cat\ndog", expand=False)
@@ -1517,6 +1664,140 @@ class MapApiTests(TestCase):
             content_type="application/json",
         )
         self.assertEqual(forbidden.status_code, 403)
+
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_api_sets_exact_cluster_count_with_automatic_names_and_strict_input(self, _client):
+        self.client.force_login(self.owner)
+        concept_map = create_map_draft_from_seed(self.owner, seed="cat, dog, fish")
+        embedding_requests_before = deepcopy(_client.return_value.embeddings.requests)
+
+        response = self.client.patch(
+            f"/api/maps/{concept_map.public_id}/draft/clusters/",
+            data={"cluster_count": 3},
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["graph"]["meta"]["cluster_count"], 3)
+        self.assertEqual(
+            payload["graph"]["meta"]["cluster_method"],
+            "average_linkage_fixed_count_v1",
+        )
+        self.assertEqual(payload["graph"]["meta"]["requested_cluster_count"], 3)
+        self.assertEqual(
+            {node["cluster"] for node in payload["graph"]["nodes"]},
+            {0, 1, 2},
+        )
+        self.assertTrue(
+            all(
+                cluster["label"]
+                and cluster["rationale"]
+                and cluster["label_source"] == CLUSTER_LABEL_VERSION
+                for cluster in payload["graph"]["meta"]["clusters"]
+            )
+        )
+        self.assertEqual(_client.return_value.embeddings.requests, embedding_requests_before)
+
+        too_many = self.client.patch(
+            f"/api/maps/{concept_map.public_id}/draft/clusters/",
+            data={"cluster_count": 4},
+            content_type="application/json",
+        )
+        self.assertEqual(too_many.status_code, 400)
+
+        mixed_contracts = self.client.patch(
+            f"/api/maps/{concept_map.public_id}/draft/clusters/",
+            data={
+                "cluster_count": 2,
+                "clusters": [
+                    {
+                        "id": 0,
+                        "label": "All concepts",
+                        "member_ids": ["0", "1", "2"],
+                    }
+                ],
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(mixed_contracts.status_code, 400)
+
+        for invalid_type in (True, 3.0, "3"):
+            with self.subTest(cluster_count=invalid_type):
+                invalid = self.client.patch(
+                    f"/api/maps/{concept_map.public_id}/draft/clusters/",
+                    data={"cluster_count": invalid_type},
+                    content_type="application/json",
+                )
+                self.assertEqual(invalid.status_code, 422)
+
+        self.client.force_login(self.other)
+        forbidden = self.client.patch(
+            f"/api/maps/{concept_map.public_id}/draft/clusters/",
+            data={"cluster_count": 2},
+            content_type="application/json",
+        )
+        self.assertEqual(forbidden.status_code, 403)
+
+    def test_api_returns_service_unavailable_when_cluster_naming_is_not_configured(self):
+        with patch("maps.services._openai_client", return_value=SeedOpenAI()):
+            concept_map = create_map_draft_from_seed(self.owner, seed="cat, dog, fish")
+        self.client.force_login(self.owner)
+
+        with override_settings(OPENAI_API_KEY=""):
+            response = self.client.patch(
+                f"/api/maps/{concept_map.public_id}/draft/clusters/",
+                data={"cluster_count": 3},
+                content_type="application/json",
+            )
+
+        self.assertEqual(response.status_code, 503)
+
+    def test_api_returns_service_unavailable_when_cluster_naming_provider_fails(self):
+        with patch("maps.services._openai_client", return_value=SeedOpenAI()):
+            concept_map = create_map_draft_from_seed(self.owner, seed="cat, dog, fish")
+        concept_map.refresh_from_db()
+        graph_before = deepcopy(concept_map.draft_graph_json)
+        self.client.force_login(self.owner)
+
+        class FailingResponses:
+            def create(self, **_kwargs):
+                raise RuntimeError("provider unavailable")
+
+        with patch(
+            "maps.services._openai_client",
+            return_value=SimpleNamespace(responses=FailingResponses()),
+        ):
+            response = self.client.patch(
+                f"/api/maps/{concept_map.public_id}/draft/clusters/",
+                data={"cluster_count": 3},
+                content_type="application/json",
+            )
+
+        self.assertEqual(response.status_code, 503)
+        concept_map.refresh_from_db()
+        self.assertEqual(concept_map.draft_graph_json, graph_before)
+
+    @patch("maps.services._openai_client", side_effect=AssertionError("AI should not be called"))
+    def test_api_rejects_reclustering_while_draft_generation_is_active(self, _client):
+        with patch("maps.services._openai_client", return_value=SeedOpenAI()):
+            concept_map = create_map_draft_from_seed(self.owner, seed="cat, dog, fish")
+        MapGenerationJob.objects.create(
+            owner=self.owner,
+            concept_map=concept_map,
+            operation=MapGenerationJob.OPERATION_UPDATE,
+            status=MapGenerationJob.STATUS_QUEUED,
+        )
+        self.client.force_login(self.owner)
+
+        response = self.client.patch(
+            f"/api/maps/{concept_map.public_id}/draft/clusters/",
+            data={"cluster_count": 3},
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 409)
+        _client.assert_not_called()
 
     @patch("maps.services._openai_client", return_value=SeedOpenAI())
     def test_api_updates_draft_title_without_regeneration(self, _client):
@@ -1943,6 +2224,23 @@ class TemplateSmokeTests(TestCase):
         self.assertContains(response, 'data-items-modal')
         self.assertContains(response, 'data-clusters-modal')
         self.assertContains(response, 'data-clusters-form')
+        self.assertContains(response, 'data-cluster-count-input')
+        self.assertContains(response, 'data-decrement-cluster-count')
+        self.assertContains(response, 'data-increment-cluster-count')
+        self.assertContains(response, 'data-current-cluster-count')
+        self.assertContains(response, 'data-cluster-node-count')
+        self.assertContains(response, 'data-clusters-submit')
+        self.assertContains(response, 'data-cluster-selection-status')
+        self.assertContains(response, "Set cluster count")
+        self.assertContains(response, "Grouping and names are automatic")
+        self.assertContains(response, "Node positions stay unchanged")
+        self.assertContains(response, "JSON.stringify({ cluster_count: targetClusterCount })")
+        self.assertNotContains(response, 'data-add-cluster')
+        self.assertNotContains(response, 'data-cluster-fields')
+        self.assertNotContains(response, 'data-cluster-assignments')
+        self.assertNotContains(response, 'data-node-cluster')
+        self.assertNotContains(response, "Cluster names")
+        self.assertNotContains(response, "Item assignments")
         self.assertContains(response, 'role="dialog"')
         self.assertContains(response, 'data-close-items-modal')
         self.assertContains(response, 'data-items-form')

@@ -156,7 +156,7 @@
       <div class="fixed inset-0 z-[60] hidden" data-items-modal aria-hidden="true">
         <button class="absolute inset-0 h-full w-full cursor-default bg-ink/40 backdrop-blur-sm" type="button" data-close-items-modal aria-label="Close item manager"></button>
         <div class="relative flex min-h-full items-end justify-center p-4 sm:items-center">
-          <section class="w-full max-w-xl rounded border border-ink/10 bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="items-modal-title">
+          <section class="w-full max-w-xl rounded border border-ink/10 bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="items-modal-title" tabindex="-1">
             <div class="flex items-start justify-between gap-4 border-b border-ink/10 px-5 py-4">
               <div>
                 <p class="text-sm font-medium uppercase tracking-[0.18em] text-coral" data-items-modal-kicker>Draft items</p>
@@ -232,43 +232,61 @@
       <div class="fixed inset-0 z-[60] hidden" data-clusters-modal aria-hidden="true">
         <button class="absolute inset-0 h-full w-full cursor-default bg-ink/40 backdrop-blur-sm" type="button" data-close-clusters-modal aria-label="Close cluster editor"></button>
         <div class="relative flex min-h-full items-end justify-center p-4 sm:items-center">
-          <section class="flex max-h-[calc(100vh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded border border-ink/10 bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="clusters-modal-title">
+          <section class="flex max-h-[calc(100vh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded border border-ink/10 bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="clusters-modal-title" aria-describedby="clusters-modal-description" tabindex="-1">
             <div class="flex shrink-0 items-start justify-between gap-4 border-b border-ink/10 px-5 py-4">
               <div>
                 <p class="text-sm font-medium uppercase tracking-[0.18em] text-cobalt">Map structure</p>
-                <h3 id="clusters-modal-title" class="mt-1 text-2xl font-semibold">Modify clusters</h3>
-                <p class="mt-1 text-xs text-ink/50">Rename clusters or move items without changing their positions.</p>
+                <h3 id="clusters-modal-title" class="mt-1 text-2xl font-semibold">Set cluster count</h3>
+                <p id="clusters-modal-description" class="mt-1 text-xs text-ink/50">Choose how many semantic groups this map should have.</p>
               </div>
               <button class="grid h-9 w-9 shrink-0 place-items-center rounded border border-ink/10 bg-white text-ink/55 hover:border-ink/30 hover:text-ink disabled:cursor-not-allowed disabled:opacity-35" type="button" data-close-clusters-modal aria-label="Close cluster editor">
                 <i data-lucide="x"></i>
               </button>
             </div>
 
-            <form class="min-h-0 overflow-y-auto px-5 py-5" data-clusters-form>
-              <div class="grid gap-6 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
-                <div>
-                  <div class="mb-3 flex items-center justify-between gap-3">
-                    <p class="text-xs font-bold uppercase tracking-[0.16em] text-ink/45">Cluster names</p>
-                    <button class="inline-flex items-center gap-1.5 rounded border border-ink/15 bg-white px-2.5 py-1.5 text-xs font-medium text-ink/70 hover:border-ink/35" type="button" data-add-cluster>
+            <form class="min-h-0 overflow-y-auto px-5 py-5" data-clusters-form novalidate>
+              <div class="rounded border border-ink/10 bg-paper p-4">
+                <div class="flex items-start justify-between gap-4">
+                  <div>
+                    <p class="text-[10px] font-bold uppercase tracking-[0.18em] text-ink/40">Current structure</p>
+                    <p class="mt-1 text-sm font-medium text-ink/75"><span data-current-cluster-count>1 cluster</span> across <span data-cluster-node-count>0 items</span></p>
+                  </div>
+                  <span class="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-cobalt/15 bg-cobalt/10 text-cobalt" aria-hidden="true">
+                    <i data-lucide="layers-3"></i>
+                  </span>
+                </div>
+
+                <div class="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <label id="cluster-count-label" class="text-sm font-semibold text-ink" for="cluster_count">Target cluster count</label>
+                  <div class="inline-flex w-fit items-stretch overflow-hidden rounded border border-ink/15 bg-white shadow-sm" role="group" aria-labelledby="cluster-count-label">
+                    <button class="grid h-11 w-11 place-items-center border-r border-ink/10 text-ink/55 hover:bg-paper hover:text-ink disabled:cursor-not-allowed disabled:opacity-30" type="button" data-decrement-cluster-count aria-label="Decrease cluster count">
+                      <i data-lucide="minus"></i>
+                    </button>
+                    <input id="cluster_count" name="cluster_count" type="number" inputmode="numeric" step="1" required class="h-11 w-16 appearance-none bg-white px-2 text-center text-lg font-semibold text-ink outline-none focus:bg-paper" aria-describedby="cluster-count-help cluster-count-explanation" data-cluster-count-input>
+                    <button class="grid h-11 w-11 place-items-center border-l border-ink/10 text-ink/55 hover:bg-paper hover:text-ink disabled:cursor-not-allowed disabled:opacity-30" type="button" data-increment-cluster-count aria-label="Increase cluster count">
                       <i data-lucide="plus"></i>
-                      Add cluster
                     </button>
                   </div>
-                  <div class="space-y-2" data-cluster-fields></div>
                 </div>
+                <p id="cluster-count-help" class="mt-3 text-xs text-ink/50" data-cluster-count-help>Choose between 1 and 1 cluster.</p>
+              </div>
+
+              <div id="cluster-count-explanation" class="mt-4 flex gap-3 rounded border border-cobalt/15 bg-cobalt/5 p-4">
+                <i data-lucide="sparkles" class="mt-0.5 shrink-0 text-cobalt"></i>
                 <div>
-                  <p class="mb-3 text-xs font-bold uppercase tracking-[0.16em] text-ink/45">Item assignments</p>
-                  <div class="divide-y divide-ink/10 rounded border border-ink/10 bg-white" data-cluster-assignments></div>
+                  <p class="text-sm font-semibold text-ink">Grouping and names are automatic</p>
+                  <p class="mt-1 text-xs leading-5 text-ink/55">Items will be grouped by semantic similarity and every cluster will be named for you. Node positions stay unchanged.</p>
                 </div>
               </div>
 
-              <p class="mt-4 hidden rounded border px-3 py-2 text-sm" data-clusters-status></p>
+              <p class="mt-4 hidden rounded border px-3 py-2 text-sm" role="status" aria-live="polite" aria-atomic="true" data-clusters-status></p>
+              <p class="sr-only" aria-live="polite" aria-atomic="true" data-cluster-selection-status></p>
 
               <div class="mt-5 flex flex-col-reverse gap-2 border-t border-ink/10 pt-4 sm:flex-row sm:items-center sm:justify-between">
-                <button class="inline-flex items-center justify-center rounded border border-ink/15 bg-white px-4 py-2 text-sm font-medium hover:border-ink/35" type="button" data-close-clusters-modal>Cancel</button>
-                <button class="inline-flex items-center justify-center gap-2 rounded bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-ink/90" type="submit">
-                  <i data-lucide="save"></i>
-                  Save clusters
+                <button class="inline-flex items-center justify-center rounded border border-ink/15 bg-white px-4 py-2 text-sm font-medium hover:border-ink/35 disabled:cursor-not-allowed disabled:opacity-50" type="button" data-close-clusters-modal>Cancel</button>
+                <button class="inline-flex items-center justify-center gap-2 rounded bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-ink/90 disabled:cursor-not-allowed disabled:opacity-40" type="submit" data-clusters-submit>
+                  <i data-lucide="sparkles"></i>
+                  <span data-clusters-submit-label>Choose cluster count</span>
                 </button>
               </div>
             </form>
@@ -301,13 +319,20 @@
           const openItemsModalButtons = editor.querySelectorAll('[data-open-items-modal]');
           const closeItemsModalButtons = editor.querySelectorAll('[data-close-items-modal]');
           const clustersModal = editor.querySelector('[data-clusters-modal]');
+          const clustersDialog = clustersModal?.querySelector('[role="dialog"]');
           const openClustersModalButton = editor.querySelector('[data-open-clusters-modal]');
           const closeClustersModalButtons = editor.querySelectorAll('[data-close-clusters-modal]');
           const clustersForm = editor.querySelector('[data-clusters-form]');
-          const clusterFields = editor.querySelector('[data-cluster-fields]');
-          const clusterAssignments = editor.querySelector('[data-cluster-assignments]');
-          const addClusterButton = editor.querySelector('[data-add-cluster]');
+          const clusterCountInput = editor.querySelector('[data-cluster-count-input]');
+          const decrementClusterCountButton = editor.querySelector('[data-decrement-cluster-count]');
+          const incrementClusterCountButton = editor.querySelector('[data-increment-cluster-count]');
+          const currentClusterCountLabel = editor.querySelector('[data-current-cluster-count]');
+          const clusterNodeCountLabel = editor.querySelector('[data-cluster-node-count]');
+          const clusterCountHelp = editor.querySelector('[data-cluster-count-help]');
+          const clustersSubmit = editor.querySelector('[data-clusters-submit]');
+          const clustersSubmitLabel = editor.querySelector('[data-clusters-submit-label]');
           const clustersStatus = editor.querySelector('[data-clusters-status]');
+          const clusterSelectionStatus = editor.querySelector('[data-cluster-selection-status]');
           const titleForm = editor.querySelector('[data-title-form]');
           const titleInput = editor.querySelector('[data-title-input]');
           const titleSave = editor.querySelector('[data-title-save]');
@@ -326,8 +351,9 @@
           let currentAnchor = anchorInput?.value || '';
           let currentTitle = titleInput?.value || '';
           let currentGraph = JSON.parse(draftRevisionData?.textContent || graphData.textContent);
-          let clusterDraft = [];
-          let clusterAssignmentsDraft = new Map();
+          let currentClusterCount = 1;
+          let maximumClusterCount = 1;
+          let clustersFormBusy = false;
           let lastFocusedElement = null;
 
           function setStatus(message, type = 'info') {
@@ -364,10 +390,17 @@
           }
 
           function setClustersFormBusy(busy) {
+            clustersFormBusy = busy;
             setBusy(clustersForm, busy);
             closeClustersModalButtons.forEach((button) => {
               button.disabled = busy;
             });
+            if (busy) {
+              clustersDialog?.focus();
+            } else {
+              updateClusterCountControls();
+              if (clustersModalIsOpen()) clusterCountInput?.focus();
+            }
           }
 
           function setTitleDirty() {
@@ -468,7 +501,11 @@
           function trapModalFocus(modal, event) {
             const panel = modal?.querySelector('[role="dialog"]');
             const focusable = Array.from(panel?.querySelectorAll(focusableSelector) || []);
-            if (!focusable.length) return;
+            if (!focusable.length) {
+              event.preventDefault();
+              panel?.focus();
+              return;
+            }
             const first = focusable[0];
             const last = focusable[focusable.length - 1];
             if (event.shiftKey && document.activeElement === first) {
@@ -496,20 +533,29 @@
           function openClustersModal() {
             if (!clustersModal || !Array.isArray(currentGraph?.nodes) || currentGraph?.error) return;
             lastFocusedElement = document.activeElement;
-            const clusters = Array.isArray(currentGraph.meta?.clusters) ? currentGraph.meta.clusters : [];
-            clusterDraft = clusters.map((cluster) => ({
-              id: Number(cluster.id),
-              label: String(cluster.label || ''),
-            }));
-            clusterAssignmentsDraft = new Map(
-              currentGraph.nodes.map((node) => [String(node.id), Number(node.cluster)]),
-            );
-            renderClusterEditor();
+            currentClusterCount = graphClusterCount();
+            maximumClusterCount = Math.max(1, Math.min(6, currentGraph.nodes.length));
+            if (clusterCountInput) {
+              clusterCountInput.min = '1';
+              clusterCountInput.max = String(maximumClusterCount);
+              clusterCountInput.value = String(Math.min(currentClusterCount, maximumClusterCount));
+            }
+            if (currentClusterCountLabel) {
+              currentClusterCountLabel.textContent = formatCount(currentClusterCount, 'cluster');
+            }
+            if (clusterNodeCountLabel) {
+              clusterNodeCountLabel.textContent = formatCount(currentGraph.nodes.length, 'item');
+            }
+            if (clusterCountHelp) {
+              clusterCountHelp.textContent = `Choose between 1 and ${maximumClusterCount} ${maximumClusterCount === 1 ? 'cluster' : 'clusters'} for this map.`;
+            }
             clustersStatus?.classList.add('hidden');
+            if (clusterSelectionStatus) clusterSelectionStatus.textContent = '';
+            updateClusterCountControls();
             clustersModal.classList.remove('hidden');
             clustersModal.setAttribute('aria-hidden', 'false');
             document.body.classList.add('overflow-hidden');
-            requestAnimationFrame(() => clusterFields?.querySelector('input')?.focus());
+            requestAnimationFrame(() => clusterCountInput?.focus());
           }
 
           function closeClustersModal() {
@@ -520,57 +566,73 @@
             if (lastFocusedElement?.focus) lastFocusedElement.focus();
           }
 
-          function renderClusterEditor() {
-            renderClusterFields();
-            renderClusterAssignments();
-            if (window.lucide) window.lucide.createIcons();
+          function graphClusterCount() {
+            const metadataCount = Number(currentGraph.meta?.cluster_count);
+            if (Number.isInteger(metadataCount) && metadataCount > 0) return metadataCount;
+            const clusters = Array.isArray(currentGraph.meta?.clusters) ? currentGraph.meta.clusters : [];
+            if (clusters.length) return clusters.length;
+            const assignedClusters = new Set(
+              currentGraph.nodes
+                .map((node) => node.cluster)
+                .filter((clusterId) => clusterId !== undefined && clusterId !== null),
+            );
+            return Math.max(1, assignedClusters.size);
           }
 
-          function renderClusterFields() {
-            if (!clusterFields) return;
-            clusterFields.innerHTML = clusterDraft.map((cluster) => {
-              const count = [...clusterAssignmentsDraft.values()].filter((clusterId) => clusterId === cluster.id).length;
-              return `
-                <div class="flex items-center gap-2" data-cluster-field="${cluster.id}">
-                  <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background:${clusterEditorColor(cluster.id)}"></span>
-                  <label class="sr-only" for="cluster-label-${cluster.id}">Cluster name</label>
-                  <input id="cluster-label-${cluster.id}" value="${escapeHtml(cluster.label)}" maxlength="80" class="min-w-0 flex-1 rounded border border-ink/15 bg-white px-2.5 py-2 text-sm outline-none focus:border-moss" data-cluster-label="${cluster.id}">
-                  <span class="w-5 shrink-0 text-right text-[10px] font-medium text-ink/40" title="${count} items">${count}</span>
-                  <button class="grid h-8 w-8 shrink-0 place-items-center rounded border border-ink/10 bg-white text-ink/35 hover:border-coral/35 hover:text-coral disabled:cursor-not-allowed disabled:opacity-25" type="button" data-remove-cluster="${cluster.id}" aria-label="Remove ${escapeHtml(cluster.label)}" title="Remove cluster" ${clusterDraft.length <= 1 ? 'disabled' : ''}>
-                    <i data-lucide="trash-2"></i>
-                  </button>
-                </div>
-              `;
-            }).join('');
+          function formatCount(count, singular) {
+            return `${count} ${count === 1 ? singular : `${singular}s`}`;
           }
 
-          function renderClusterAssignments() {
-            if (!clusterAssignments) return;
-            clusterAssignments.innerHTML = currentGraph.nodes.map((node) => `
-              <label class="flex items-center gap-3 px-3 py-2.5">
-                <span class="min-w-0 flex-1 truncate text-sm font-medium text-ink/75" title="${escapeHtml(node.label)}">${escapeHtml(node.label)}</span>
-                <select class="max-w-[11rem] rounded border border-ink/15 bg-white px-2 py-1.5 text-xs text-ink/70 outline-none focus:border-moss" data-node-cluster="${escapeHtml(node.id)}" aria-label="Cluster for ${escapeHtml(node.label)}">
-                  ${clusterDraft.map((cluster) => `
-                    <option value="${cluster.id}" ${clusterAssignmentsDraft.get(String(node.id)) === cluster.id ? 'selected' : ''}>${escapeHtml(cluster.label)}</option>
-                  `).join('')}
-                </select>
-              </label>
-            `).join('');
+          function selectedClusterCount() {
+            if (!clusterCountInput) return null;
+            const count = Number(clusterCountInput.value);
+            return Number.isInteger(count) ? count : null;
           }
 
-          function clusterEditorColor(clusterId) {
-            const palette = ['#818CF8', '#2DD4BF', '#FB7185', '#FCD34D', '#A78BFA', '#38BDF8', '#F97316', '#84CC16'];
-            return palette[Math.abs(Number(clusterId)) % palette.length];
+          function clusterCountIsValid(count) {
+            return Number.isInteger(count) && count >= 1 && count <= maximumClusterCount;
           }
 
-          function clusterPayload() {
-            return clusterDraft.map((cluster) => ({
-              id: cluster.id,
-              label: cluster.label.trim(),
-              member_ids: currentGraph.nodes
-                .filter((node) => clusterAssignmentsDraft.get(String(node.id)) === cluster.id)
-                .map((node) => String(node.id)),
-            }));
+          function updateClusterCountControls({ announce = false } = {}) {
+            const count = selectedClusterCount();
+            const valid = clusterCountIsValid(count);
+            const unchanged = valid && count === currentClusterCount;
+            if (clusterCountInput) {
+              clusterCountInput.setAttribute('aria-invalid', valid ? 'false' : 'true');
+            }
+            if (decrementClusterCountButton) {
+              decrementClusterCountButton.disabled = clustersFormBusy || (valid && count <= 1);
+            }
+            if (incrementClusterCountButton) {
+              incrementClusterCountButton.disabled = clustersFormBusy || (valid && count >= maximumClusterCount);
+            }
+            if (clustersSubmit) {
+              clustersSubmit.disabled = clustersFormBusy || !valid || unchanged;
+            }
+            if (clustersSubmitLabel) {
+              clustersSubmitLabel.textContent = valid
+                ? unchanged
+                  ? 'Current cluster count'
+                  : `Create ${formatCount(count, 'cluster')}`
+                : 'Choose cluster count';
+            }
+            if (announce && clusterSelectionStatus) {
+              clusterSelectionStatus.textContent = valid
+                ? unchanged
+                  ? `${formatCount(count, 'cluster')} selected. This is the current count.`
+                  : `${formatCount(count, 'cluster')} selected.`
+                : `Choose a whole number between 1 and ${maximumClusterCount}.`;
+            }
+          }
+
+          function changeClusterCount(amount) {
+            if (!clusterCountInput || clustersFormBusy) return;
+            const selected = selectedClusterCount();
+            const startingCount = clusterCountIsValid(selected) ? selected : currentClusterCount;
+            const nextCount = Math.max(1, Math.min(maximumClusterCount, startingCount + amount));
+            clusterCountInput.value = String(nextCount);
+            updateClusterCountControls({ announce: true });
+            clusterCountInput.focus();
           }
 
           async function requestJson(url, options) {
@@ -760,40 +822,24 @@
             anchorInput.value = button.dataset.anchorSuggestion || '';
             renderAnchorSuggestions(readAnchorSuggestionButtons());
           });
-          clusterFields?.addEventListener('input', (event) => {
-            const input = event.target.closest('[data-cluster-label]');
-            if (!input) return;
-            const cluster = clusterDraft.find((item) => item.id === Number(input.dataset.clusterLabel));
-            if (cluster) cluster.label = input.value;
+          clusterCountInput?.addEventListener('input', () => {
+            clustersStatus?.classList.add('hidden');
+            updateClusterCountControls();
           });
-          clusterFields?.addEventListener('change', (event) => {
-            if (!event.target.closest('[data-cluster-label]')) return;
-            renderClusterAssignments();
+          clusterCountInput?.addEventListener('change', () => {
+            const count = selectedClusterCount();
+            updateClusterCountControls({ announce: true });
+            if (!clusterCountIsValid(count)) {
+              setClustersStatus(`Choose a whole number between 1 and ${maximumClusterCount}.`, 'error');
+            }
           });
-          clusterFields?.addEventListener('click', (event) => {
-            const button = event.target.closest('[data-remove-cluster]');
-            if (!button || clusterDraft.length <= 1) return;
-            const clusterId = Number(button.dataset.removeCluster);
-            const fallback = clusterDraft.find((cluster) => cluster.id !== clusterId);
-            if (!fallback) return;
-            clusterAssignmentsDraft.forEach((assignedClusterId, nodeId) => {
-              if (assignedClusterId === clusterId) clusterAssignmentsDraft.set(nodeId, fallback.id);
-            });
-            clusterDraft = clusterDraft.filter((cluster) => cluster.id !== clusterId);
-            renderClusterEditor();
+          decrementClusterCountButton?.addEventListener('click', () => {
+            clustersStatus?.classList.add('hidden');
+            changeClusterCount(-1);
           });
-          clusterAssignments?.addEventListener('change', (event) => {
-            const select = event.target.closest('[data-node-cluster]');
-            if (!select) return;
-            clusterAssignmentsDraft.set(select.dataset.nodeCluster, Number(select.value));
-            renderClusterFields();
-            if (window.lucide) window.lucide.createIcons();
-          });
-          addClusterButton?.addEventListener('click', () => {
-            const nextId = clusterDraft.reduce((highest, cluster) => Math.max(highest, cluster.id), -1) + 1;
-            clusterDraft.push({ id: nextId, label: `Cluster ${clusterDraft.length + 1}` });
-            renderClusterEditor();
-            requestAnimationFrame(() => clusterFields?.querySelector(`[data-cluster-label="${nextId}"]`)?.focus());
+          incrementClusterCountButton?.addEventListener('click', () => {
+            clustersStatus?.classList.add('hidden');
+            changeClusterCount(1);
           });
           document.addEventListener('keydown', (event) => {
             const openModal = itemsModalIsOpen() ? itemsModal : clustersModalIsOpen() ? clustersModal : null;
@@ -801,7 +847,7 @@
             if (event.key === 'Escape') {
               event.preventDefault();
               if (itemsModalIsOpen()) closeItemsModal();
-              else closeClustersModal();
+              else if (!clustersFormBusy) closeClustersModal();
             } else if (event.key === 'Tab') {
               trapModalFocus(openModal, event);
             }
@@ -908,24 +954,27 @@
           if (clustersForm) {
             clustersForm.addEventListener('submit', async (event) => {
               event.preventDefault();
-              const clusters = clusterPayload();
-              if (clusters.some((cluster) => !cluster.label)) {
-                setClustersStatus('Every cluster needs a name.', 'error');
+              const targetClusterCount = selectedClusterCount();
+              if (!clusterCountIsValid(targetClusterCount)) {
+                setClustersStatus(`Choose a whole number between 1 and ${maximumClusterCount}.`, 'error');
+                clusterCountInput?.focus();
                 return;
               }
-              const emptyCluster = clusters.find((cluster) => !cluster.member_ids.length);
-              if (emptyCluster) {
-                setClustersStatus(`Move at least one item into ${emptyCluster.label}.`, 'error');
+              if (targetClusterCount === currentClusterCount) {
+                setClustersStatus(`This map already has ${formatCount(currentClusterCount, 'cluster')}.`);
+                updateClusterCountControls({ announce: true });
+                clusterCountInput?.focus();
                 return;
               }
-              setClustersStatus('Saving cluster changes...');
+              setClustersStatus(`Finding the best grouping and naming ${formatCount(targetClusterCount, 'cluster')}...`);
               setClustersFormBusy(true);
               try {
                 const payload = await requestJson(editor.dataset.draftClustersUrl, {
                   method: 'PATCH',
-                  body: JSON.stringify({ clusters }),
+                  body: JSON.stringify({ cluster_count: targetClusterCount }),
                 });
                 applyDraft(payload);
+                currentClusterCount = graphClusterCount();
                 setStatus('Clusters updated.', 'success');
                 closeClustersModal();
               } catch (error) {
