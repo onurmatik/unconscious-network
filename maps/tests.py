@@ -3,9 +3,11 @@ import math
 import re
 import time
 from copy import deepcopy
+from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from PIL import Image
 from django.contrib.auth.models import User
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
@@ -1583,6 +1585,37 @@ class TemplateSmokeTests(TestCase):
         self.owner = User.objects.create_user(username="owner", password="test-pass")
         self.client = Client()
 
+    def test_homepage_uses_brand_title(self):
+        response = self.client.get(reverse("maps:index"))
+
+        self.assertContains(
+            response,
+            "<title>Unconscious Network - Mapping our collective unconscious</title>",
+            html=True,
+        )
+
+    def test_subpages_use_brand_suffix_title_format(self):
+        pages = (
+            (reverse("maps:methodology"), "Methodology - Unconscious Network"),
+            (reverse("login"), "Sign in - Unconscious Network"),
+            (reverse("pro"), "Pro - Unconscious Network"),
+        )
+
+        for path, title in pages:
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertContains(response, f"<title>{title}</title>", html=True)
+
+        self.client.force_login(self.owner)
+        authenticated_pages = (
+            (reverse("maps:new"), "New Map - Unconscious Network"),
+            (reverse("maps:my_maps"), "My Maps - Unconscious Network"),
+        )
+        for path, title in authenticated_pages:
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertContains(response, f"<title>{title}</title>", html=True)
+
     def test_methodology_page_explains_the_complete_distance_geometry(self):
         response = self.client.get(reverse("maps:methodology"))
 
@@ -1604,6 +1637,150 @@ class TemplateSmokeTests(TestCase):
         self.assertContains(response, reverse("maps:methodology"), count=2)
         self.assertContains(response, ">Methodology</a>", count=2)
         self.assertNotContains(response, ">About</a>")
+
+    @patch("maps.services._openai_client", return_value=FakeOpenAI())
+    def test_published_map_has_complete_social_metadata(self, _client):
+        concept_map = create_map_draft(
+            self.owner,
+            title="Memory & Dream Atlas",
+            raw_input="memory\ndream\ncity",
+            expand=False,
+        )
+        version = publish_map(concept_map)
+
+        response = self.client.get(
+            reverse("maps:detail", args=[concept_map.public_id]),
+            secure=True,
+        )
+
+        canonical_url = (
+            f"https://testserver{reverse('maps:detail', args=[concept_map.public_id])}"
+        )
+        image_url = (
+            "https://testserver"
+            f"{reverse('maps:social_image', args=[concept_map.public_id, version.version_number])}"
+        )
+        self.assertContains(
+            response,
+            "<title>Memory &amp; Dream Atlas - Unconscious Network</title>",
+            html=True,
+        )
+        self.assertContains(
+            response,
+            f'<link rel="canonical" href="{canonical_url}">',
+            html=True,
+        )
+        self.assertContains(response, '<meta property="og:type" content="website">', html=True)
+        self.assertContains(
+            response,
+            'property="og:title" content="Memory &amp; Dream Atlas - Unconscious Network"',
+        )
+        self.assertContains(response, f'property="og:image" content="{image_url}"')
+        self.assertContains(response, 'property="og:image:width" content="1200"')
+        self.assertContains(response, 'property="og:image:height" content="630"')
+        self.assertContains(response, 'name="twitter:card" content="summary_large_image"')
+        self.assertContains(response, "a semantic map connecting 3 concepts")
+        self.assertContains(
+            response,
+            'name="robots" content="index, follow, max-image-preview:large"',
+        )
+
+    @patch("maps.services._openai_client", return_value=FakeOpenAI())
+    def test_permanent_version_social_metadata_is_version_specific(self, _client):
+        concept_map = create_map_draft(
+            self.owner,
+            title="First map",
+            raw_input="memory\ndream\ncity",
+            expand=False,
+        )
+        version_one = publish_map(concept_map)
+        update_map_draft(
+            concept_map,
+            title="Second map",
+            raw_input="memory\ndream\nritual",
+            expand=False,
+        )
+        publish_map(concept_map)
+
+        response = self.client.get(
+            reverse(
+                "maps:version",
+                args=[concept_map.public_id, version_one.version_number],
+            ),
+            secure=True,
+        )
+
+        permanent_url = (
+            "https://testserver"
+            f"{reverse('maps:version', args=[concept_map.public_id, version_one.version_number])}"
+        )
+        image_url = (
+            "https://testserver"
+            f"{reverse('maps:social_image', args=[concept_map.public_id, version_one.version_number])}"
+        )
+        self.assertContains(
+            response,
+            f'<link rel="canonical" href="{permanent_url}">',
+            html=True,
+        )
+        self.assertContains(response, f'property="og:url" content="{permanent_url}"')
+        self.assertContains(response, f'property="og:image" content="{image_url}"')
+        self.assertContains(response, 'property="og:title" content="First map - Unconscious Network"')
+        self.assertNotContains(
+            response,
+            'property="og:title" content="Second map - Unconscious Network"',
+        )
+
+    @patch("maps.services._openai_client", return_value=FakeOpenAI())
+    def test_private_draft_is_not_exposed_to_social_crawlers(self, _client):
+        concept_map = create_map_draft(
+            self.owner,
+            title="Private associations",
+            raw_input="memory\ndream",
+            expand=False,
+        )
+        self.client.force_login(self.owner)
+
+        response = self.client.get(reverse("maps:detail", args=[concept_map.public_id]))
+
+        self.assertContains(
+            response,
+            'name="robots" content="noindex, nofollow, noimageindex"',
+        )
+        self.assertNotContains(response, 'property="og:image"')
+        self.assertNotContains(response, 'name="twitter:card"')
+
+    @patch("maps.services._openai_client", return_value=FakeOpenAI())
+    def test_social_image_is_a_cacheable_open_graph_png(self, _client):
+        concept_map = create_map_draft(
+            self.owner,
+            title="Semantic Geometry",
+            raw_input="memory\ndream\ncity\nritual",
+            expand=False,
+        )
+        version = publish_map(concept_map)
+        image_path = reverse(
+            "maps:social_image",
+            args=[concept_map.public_id, version.version_number],
+        )
+
+        response = self.client.get(image_path)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "image/png")
+        self.assertIn("public", response["Cache-Control"])
+        self.assertIn("max-age=31536000", response["Cache-Control"])
+        self.assertIn("immutable", response["Cache-Control"])
+        self.assertEqual(
+            response["Content-Disposition"],
+            'inline; filename="semantic-map-v1.png"',
+        )
+        with Image.open(BytesIO(response.content)) as image:
+            self.assertEqual(image.format, "PNG")
+            self.assertEqual(image.size, (1200, 630))
+            self.assertEqual(image.mode, "RGB")
+
+        self.assertEqual(self.client.head(image_path).status_code, 200)
 
     def test_authenticated_shared_navigation_and_profile_menu_are_simplified(self):
         self.client.force_login(self.owner)
@@ -1653,7 +1830,7 @@ class TemplateSmokeTests(TestCase):
         self.assertNotContains(response, "Latest published maps")
         self.assertNotContains(response, "Five recent public artifacts")
         self.assertContains(response, "Unconscious Network")
-        self.assertContains(response, "Mapping our collective unconscious", count=2)
+        self.assertContains(response, "Mapping our collective unconscious", count=3)
         self.assertNotContains(response, "Map of the Day")
         self.assertNotContains(response, "Featured Artifact")
         self.assertContains(response, "Start a semantic map")

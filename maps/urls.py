@@ -18,6 +18,11 @@ urlpatterns = [
         name="version",
     ),
     path(
+        "maps/<uuid:public_id>/versions/<int:version_number>/social-card.png",
+        views.social_image,
+        name="social_image",
+    ),
+    path(
         "maps/<uuid:public_id>/versions/<int:version_number>/fork/",
         views.fork,
         name="fork",

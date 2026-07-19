@@ -2,12 +2,15 @@ from uuid import UUID
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_POST
+from django.urls import reverse
+from django.views.decorators.cache import cache_control
+from django.views.decorators.http import require_POST, require_safe
 
 from .entitlements import ProRequiredError, create_with_entitlement
 from .models import ConceptMap, ConceptMapVersion
+from .social import render_social_image, social_preview_for_version
 from .services import (
     GraphInputError,
     OpenAISetupError,
@@ -200,6 +203,14 @@ def detail(request, public_id: UUID):
         )
     )
     title = concept_map.draft_title if showing_draft else version.title
+    social_preview = None
+    if concept_map.latest_published_version:
+        social_preview = social_preview_for_version(
+            request,
+            concept_map,
+            concept_map.latest_published_version,
+            canonical_path=reverse("maps:detail", args=[concept_map.public_id]),
+        )
 
     return render(
         request,
@@ -210,6 +221,7 @@ def detail(request, public_id: UUID):
             "version_history": concept_map.versions.all(),
             "graph_payload": graph_payload,
             "title": title,
+            "social_preview": social_preview,
             "is_owner": is_owner,
             "showing_draft": showing_draft,
             "has_unpublished_changes": concept_map.has_unpublished_changes,
@@ -240,6 +252,15 @@ def version_detail(request, public_id: UUID, version_number: int):
     )
     concept_map = version.concept_map
     is_owner = request.user.is_authenticated and concept_map.owner_id == request.user.id
+    social_preview = social_preview_for_version(
+        request,
+        concept_map,
+        version,
+        canonical_path=reverse(
+            "maps:version",
+            args=[concept_map.public_id, version.version_number],
+        ),
+    )
     return render(
         request,
         "maps/detail.html",
@@ -249,6 +270,7 @@ def version_detail(request, public_id: UUID, version_number: int):
             "version_history": concept_map.versions.all(),
             "graph_payload": _graph_payload_or_error(lambda: graph_json_for_version(version)),
             "title": version.title,
+            "social_preview": social_preview,
             "is_owner": is_owner,
             "showing_draft": False,
             "has_unpublished_changes": concept_map.has_unpublished_changes,
@@ -264,6 +286,32 @@ def version_detail(request, public_id: UUID, version_number: int):
             "permalink_view": True,
         },
     )
+
+
+@require_safe
+@cache_control(public=True, max_age=31536000, immutable=True)
+def social_image(request, public_id: UUID, version_number: int):
+    version = get_object_or_404(
+        ConceptMapVersion.objects.select_related(
+            "concept_map",
+            "concept_map__owner",
+            "concept_map__owner__profile",
+        ),
+        concept_map__public_id=public_id,
+        version_number=version_number,
+    )
+    try:
+        graph_payload = graph_json_for_version(version)
+    except GraphInputError as exc:
+        raise Http404("Map image unavailable.") from exc
+    response = HttpResponse(
+        render_social_image(version, graph_payload),
+        content_type="image/png",
+    )
+    response["Content-Disposition"] = (
+        f'inline; filename="semantic-map-v{version.version_number}.png"'
+    )
+    return response
 
 
 @login_required
