@@ -591,6 +591,57 @@ class GraphServiceTests(TestCase):
         self.assertTrue(any("shared by every member" in item for item in retry_request["retry_feedback"]))
         self.assertEqual(set(interpretations), {cluster.id for cluster in geometry.clusters})
 
+    def test_cluster_label_generation_accepts_shared_properties_outside_a_reference_category(self):
+        terms = [
+            ConceptTerm("non-binary", "non-binary", "user", "gender identity outside the binary"),
+            ConceptTerm(
+                "gender nonconforming",
+                "gender nonconforming",
+                "user",
+                "presentation differing from societal gender expectations",
+            ),
+            ConceptTerm("agender", "agender", "user", "identity with little or no gender"),
+        ]
+        geometry = semantic_geometry_for_embeddings(
+            [[1.0, 0.0, 0.0], [0.1, 0.95, 0.0], [0.7, 0.3, 0.1]],
+            [term.label for term in terms],
+        )
+
+        class GenderIdentityResponses:
+            def __init__(self):
+                self.call_count = 0
+
+            def create(self, **kwargs):
+                self.call_count += 1
+                request = json.loads(kwargs["input"])
+                return SimpleNamespace(
+                    output_text=json.dumps(
+                        {
+                            "clusters": [
+                                {
+                                    "cluster_id": cluster["cluster_id"],
+                                    "label": f"Gender spectrum position {cluster['cluster_id'] + 1}",
+                                    "rationale": (
+                                        "These members describe identities outside the male/female binary "
+                                        "or presentations differing from societal expectations."
+                                    ),
+                                }
+                                for cluster in request["clusters"]
+                            ]
+                        }
+                    )
+                )
+
+        responses = GenderIdentityResponses()
+        interpretations = interpret_semantic_clusters(
+            geometry,
+            terms,
+            client=SimpleNamespace(responses=responses),
+        )
+
+        self.assertEqual(responses.call_count, 1)
+        self.assertEqual(set(interpretations), {cluster.id for cluster in geometry.clusters})
+
     def test_generated_cluster_metadata_uses_explanatory_labels_and_rationales(self):
         terms = [
             ConceptTerm("liberty", "liberty", "user", "freedom from domination"),

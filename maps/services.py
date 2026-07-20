@@ -1393,10 +1393,9 @@ def _cluster_interpretation_denies_shared_property(label: str, rationale: str) -
     normalized = normalize_label(f"{label} {rationale}")
     return bool(
         re.search(
-            r"\b(?:contrast|contrasting|divergent|mixed|assorted|outlier|outliers|exception|exceptions|outside|while|whereas|versus)\b"
+            r"\b(?:contrast|contrasting|divergent|mixed|assorted|outlier|outliers|exception|exceptions)\b"
             r"|\bincluded\s+(?:only\s+)?for\s+(?:contrast|comparison)\b"
-            r"|\b(?:do(?:es)?\s+not|not)\s+shar(?:e|ing)\b"
-            r"|\bdiffer(?:ent|ing|s)?\b",
+            r"|\b(?:do(?:es)?\s+not|not)\s+shar(?:e|ing)\b",
             normalized,
         )
     )
