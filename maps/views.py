@@ -38,6 +38,14 @@ def _graph_payload_or_error(loader):
         return {"error": str(exc)}
 
 
+def _draft_api_url(concept_map: ConceptMap) -> str:
+    return f"/api/maps/{concept_map.public_id}/draft/"
+
+
+def _version_api_url(version: ConceptMapVersion) -> str:
+    return f"/api/maps/{version.concept_map.public_id}/versions/{version.version_number}/"
+
+
 def _landing_map_card(concept_map):
     version = concept_map.latest_published_version
     graph = _graph_payload_or_error(lambda: graph_json_for_version(version))
@@ -203,6 +211,7 @@ def detail(request, public_id: UUID):
         )
     )
     title = concept_map.draft_title if showing_draft else version.title
+    api_json_url = _draft_api_url(concept_map) if showing_draft else _version_api_url(version)
     social_preview = None
     if concept_map.latest_published_version:
         social_preview = social_preview_for_version(
@@ -220,6 +229,7 @@ def detail(request, public_id: UUID):
             "version": version,
             "version_history": concept_map.versions.all(),
             "graph_payload": graph_payload,
+            "api_json_url": api_json_url,
             "title": title,
             "social_preview": social_preview,
             "is_owner": is_owner,
@@ -269,6 +279,7 @@ def version_detail(request, public_id: UUID, version_number: int):
             "version": version,
             "version_history": concept_map.versions.all(),
             "graph_payload": _graph_payload_or_error(lambda: graph_json_for_version(version)),
+            "api_json_url": _version_api_url(version),
             "title": version.title,
             "social_preview": social_preview,
             "is_owner": is_owner,

@@ -393,6 +393,18 @@ def get_map(request, public_id: UUID):
     return map_payload(concept_map, request.user)
 
 
+@api.get("/maps/{public_id}/draft/")
+def get_draft(request, public_id: UUID):
+    concept_map = (
+        ConceptMap.objects.select_related("owner", "latest_published_version")
+        .filter(public_id=public_id, owner_id=request.user.id)
+        .first()
+    )
+    if concept_map is None:
+        raise HttpError(404, "Map not found.")
+    return draft_payload(concept_map, request.user)
+
+
 @api.get("/maps/{public_id}/versions/{version_number}/")
 def get_version(request, public_id: UUID, version_number: int):
     version = get_object_or_404(

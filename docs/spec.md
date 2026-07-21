@@ -33,10 +33,19 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
 ### API
 
 - `POST /api/maps/`: create a map from concepts, optional title, and `expand=false|true`.
-- `GET /api/maps/{public_id}/`: fetch a persisted graph payload by UUID public id.
+- `GET /api/maps/{public_id}/`: fetch the latest published version plus the
+  current user's draft, when they own the map.
+- `GET /api/maps/{public_id}/draft/`: fetch the owner's private draft as a
+  structured JSON graph payload. Anonymous users and non-owners receive `404`.
+- `GET /api/maps/{public_id}/versions/{version_number}/`: fetch a permanent,
+  publicly readable published snapshot as structured JSON.
 - `GET /api/maps/`: list recent public maps for the atlas index.
-- `POST /api/maps/{public_id}/fork/`: create an owned copy of a public map for the current user.
+- `POST /api/maps/{public_id}/versions/{version_number}/fork/`: create an owned
+  copy of a published version for the current user.
 - Any mutation endpoint for an existing map must require ownership. Non-owners can read and fork, but cannot edit the original map.
+- Map detail pages link directly to the JSON endpoint for the snapshot being
+  displayed. Graph responses expose nodes, edges, pairwise distances, and
+  rendering metadata, but not embedding vectors.
 
 ### Embeddings
 

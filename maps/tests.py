@@ -1883,6 +1883,56 @@ class MapApiTests(TestCase):
 
         self.assertEqual(response.status_code, 404)
 
+    @patch("maps.services._openai_client", return_value=FakeOpenAI())
+    def test_draft_json_is_structured_and_owner_only(self, _client):
+        concept_map = create_map_draft(
+            self.owner,
+            title="Private",
+            raw_input="memory\ndream\ncity",
+            expand=False,
+        )
+        draft_url = f"/api/maps/{concept_map.public_id}/draft/"
+
+        self.assertEqual(self.client.get(draft_url).status_code, 404)
+
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(draft_url).status_code, 404)
+
+        self.client.force_login(self.owner)
+        response = self.client.get(draft_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/json; charset=utf-8")
+        payload = response.json()
+        self.assertEqual(payload["public_id"], str(concept_map.public_id))
+        self.assertEqual(payload["title"], "Private")
+        self.assertTrue(payload["is_owner"])
+        self.assertTrue(payload["has_unpublished_changes"])
+        self.assertEqual(set(payload["graph"]), {"nodes", "edges", "distances", "meta"})
+        self.assertNotIn("embedding_vector", payload["graph"]["nodes"][0])
+
+    @patch("maps.services._openai_client", return_value=FakeOpenAI())
+    def test_published_version_json_is_public_and_structured(self, _client):
+        concept_map = create_map_draft(
+            self.owner,
+            title="Public",
+            raw_input="memory\ndream\ncity",
+            expand=False,
+        )
+        version = publish_map(concept_map)
+
+        response = self.client.get(
+            f"/api/maps/{concept_map.public_id}/versions/{version.version_number}/"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["version"], version.version_number)
+        self.assertEqual(payload["title"], "Public")
+        self.assertFalse(payload["is_owner"])
+        self.assertEqual(set(payload["graph"]), {"nodes", "edges", "distances", "meta"})
+        self.assertNotIn("embedding_vector", payload["graph"]["nodes"][0])
+
 
 @override_settings(EMBEDDING_PROVIDER="openai")
 class MapGenerationBackgroundTests(TransactionTestCase):
@@ -2318,6 +2368,10 @@ class TemplateSmokeTests(TestCase):
         self.assertNotContains(response, 'name="relationship_mode"')
         self.assertNotContains(response, "data-edge-filter")
         self.assertContains(response, "const initialGraph = JSON.parse")
+        self.assertContains(response, f'href="/api/maps/{concept_map.public_id}/draft/"')
+        self.assertContains(response, 'aria-label="Open map JSON in a new tab"')
+        self.assertContains(response, 'target="_blank"')
+        self.assertContains(response, 'rel="noopener"')
         html = response.content.decode()
         self.assertLess(html.index('id="detail-graph-legend"'), html.index('id="detail-graph"'))
 
@@ -2337,7 +2391,33 @@ class TemplateSmokeTests(TestCase):
         )
 
         self.assertContains(response, "Draft Items")
+        self.assertContains(
+            response,
+            f'href="/api/maps/{concept_map.public_id}/versions/{version.version_number}/"',
+        )
         self.assertNotContains(response, "const initialGraph = JSON.parse")
+
+    @patch("maps.services._openai_client", return_value=FakeOpenAI())
+    def test_public_detail_and_permalink_link_to_the_displayed_version_json(self, _client):
+        concept_map = create_map_draft(
+            self.owner,
+            title="Public",
+            raw_input="memory\ndream\ncity",
+            expand=False,
+        )
+        version = publish_map(concept_map)
+        json_url = f"/api/maps/{concept_map.public_id}/versions/{version.version_number}/"
+
+        for page_url in (
+            reverse("maps:detail", args=[concept_map.public_id]),
+            reverse("maps:version", args=[concept_map.public_id, version.version_number]),
+        ):
+            with self.subTest(page_url=page_url):
+                response = self.client.get(page_url)
+                self.assertContains(response, f'href="{json_url}"')
+                self.assertContains(response, 'aria-label="Open map JSON in a new tab"')
+                self.assertContains(response, 'target="_blank"')
+                self.assertContains(response, 'rel="noopener"')
 
     @patch("maps.services._openai_client", return_value=FakeOpenAI())
     def test_owner_detail_hides_multi_set_editor_for_legacy_multi_set_draft(self, _client):

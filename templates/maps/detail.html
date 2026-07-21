@@ -66,6 +66,10 @@
         </div>
 
         <div class="flex shrink-0 flex-wrap items-center gap-2">
+          <a class="inline-flex items-center gap-2 rounded border border-ink/15 bg-white px-3 py-2 text-sm font-medium text-ink/70 hover:border-ink/35 hover:text-ink" href="{{ api_json_url }}" target="_blank" rel="noopener" aria-label="Open map JSON in a new tab">
+            <i data-lucide="braces"></i>
+            JSON
+          </a>
           {% if concept_map.draft_graph_json %}
             <form method="post" action="{% url 'maps:publish' concept_map.public_id %}" data-publish-form data-api-url="/api/maps/{{ concept_map.public_id }}/publish/" {% if not has_unpublished_changes %}hidden{% endif %}>
               {% csrf_token %}
@@ -1022,6 +1026,10 @@
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
+          <a class="inline-flex items-center gap-2 rounded border border-ink/15 bg-white px-4 py-2 text-sm font-medium text-ink/70 hover:border-ink/35 hover:text-ink" href="{{ api_json_url }}" target="_blank" rel="noopener" aria-label="Open map JSON in a new tab">
+            <i data-lucide="braces"></i>
+            JSON
+          </a>
           {% if version %}
             {% if request.user.is_authenticated %}
               <form method="post" action="{% url 'maps:fork' concept_map.public_id version.version_number %}">
