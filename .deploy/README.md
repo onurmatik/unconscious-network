@@ -17,9 +17,6 @@ Local development defaults to Django's console email backend. For production,
 add the following values to `.env-prod` before deploying:
 
 ```dotenv
-GOOGLE_OAUTH_CLIENT_ID=
-GOOGLE_OAUTH_CLIENT_SECRET=
-
 DJANGO_EMAIL_BACKEND=django_ses.SESBackend
 AWS_SES_ACCESS_KEY_ID=
 AWS_SES_SECRET_ACCESS_KEY=
@@ -30,6 +27,8 @@ AWS_SES_REGION_ENDPOINT=
 # Optional SES delivery/bounce monitoring configuration set.
 AWS_SES_CONFIGURATION_SET=
 DEFAULT_FROM_EMAIL=Unconscious Network <hello@unconscious.network>
+# Optional; defaults to 10 years.
+DJANGO_SESSION_COOKIE_AGE=315360000
 ```
 
 SES-specific credentials take precedence over the existing `AWS_ACCESS_KEY_ID`,
@@ -37,9 +36,3 @@ SES-specific credentials take precedence over the existing `AWS_ACCESS_KEY_ID`,
 as fallbacks. The SES region must contain the verified `unconscious.network`
 domain identity, and the IAM principal needs permission to send through SES.
 Confirm that the SES account has production sending access before launch.
-
-Configure this exact authorized redirect URI on the Google OAuth web client:
-
-```text
-https://unconscious.network/accounts/google/login/callback/
-```

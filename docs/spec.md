@@ -18,7 +18,7 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
 - Add the primary domain app named `maps`; `unconscious.network` remains the product/domain name.
 - Add a separate `users` app for user profiles.
 - Use Django auth plus `users` profiles for map ownership. Public authentication
-  is passwordless through a 10-minute email magic link or Google OAuth; Django
+  is passwordless through a 10-minute email magic link; Django
   admin keeps its username/password login.
 - Keep v1 synchronous; no background job queue is required for the first implementation.
 

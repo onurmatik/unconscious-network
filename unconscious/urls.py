@@ -29,7 +29,6 @@ urlpatterns = [
     path('accounts/login/', user_auth.login_view, name='login'),
     path('accounts/logout/', auth_views.LogoutView.as_view(), name='logout'),
     path('accounts/', include('users.urls')),
-    path('accounts/', include('allauth.urls')),
     path('pro/', user_views.pro, name='pro'),
     path('', include('maps.urls')),
 ]

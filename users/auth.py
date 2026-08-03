@@ -52,11 +52,6 @@ def _auth_context(request, *, default_route, email="", email_error="", sent=Fals
     error_code = request.GET.get("auth_error")
     auth_errors = {
         "invalid-link": "That sign-in link is invalid or has expired. Request a new link below.",
-        "google-unavailable": "Google sign-in is not configured yet. Use email to continue.",
-        "account-conflict": (
-            "We could not safely match that Google account. "
-            "Contact support or use another email."
-        ),
     }
     return {
         "is_signup": default_route == "maps:new",
@@ -65,7 +60,6 @@ def _auth_context(request, *, default_route, email="", email_error="", sent=Fals
         "email_error": email_error,
         "sent": sent,
         "auth_error": auth_errors.get(error_code, ""),
-        "google_url": f"{reverse('users:google_start')}?{urlencode({'next': next_url})}",
     }
 
 
@@ -204,20 +198,6 @@ def login_view(request):
 
 def signup_view(request):
     return _auth_entry(request, default_route="maps:new")
-
-
-def google_start(request):
-    next_url = _safe_next(request, request.GET.get("next"), default_route="maps:index")
-    if not settings.GOOGLE_OAUTH_CLIENT_ID or not settings.GOOGLE_OAUTH_CLIENT_SECRET:
-        query = urlencode({"next": next_url, "auth_error": "google-unavailable"})
-        return redirect(f"{reverse('login')}?{query}")
-    query = urlencode(
-        {
-            "process": "login",
-            "next": _handle_setup_url(next_url),
-        }
-    )
-    return redirect(f"{reverse('google_login')}?{query}")
 
 
 class UnconsciousSesameLoginView(SesameLoginView):

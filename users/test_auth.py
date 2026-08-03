@@ -1,28 +1,23 @@
-from types import SimpleNamespace
-from unittest.mock import patch
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 from allauth.account.models import EmailAddress
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.core import mail
-from django.test import RequestFactory, TestCase, override_settings
+from django.test import TestCase, override_settings
 from django.urls import reverse
-
-from .adapters import UnconsciousSocialAccountAdapter
 
 
 @override_settings(
     EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
-    GOOGLE_OAUTH_CLIENT_ID="",
-    GOOGLE_OAUTH_CLIENT_SECRET="",
 )
 class PasswordlessAuthTests(TestCase):
-    def test_login_and_signup_share_passwordless_options_and_keep_distinct_defaults(self):
+    def test_login_and_signup_share_magic_link_auth_and_keep_distinct_defaults(self):
         login_response = self.client.get(reverse("login"))
         signup_response = self.client.get(reverse("users:signup"))
 
-        self.assertContains(login_response, "Continue with Google")
         self.assertContains(login_response, "Send magic link")
+        self.assertNotContains(login_response, "Google")
         self.assertNotContains(login_response, 'name="password"')
         self.assertEqual(login_response.context["next"], reverse("maps:index"))
         self.assertContains(signup_response, "Create your account")
@@ -55,6 +50,8 @@ class PasswordlessAuthTests(TestCase):
 
         self.assertEqual(logged_in.status_code, 302)
         self.assertTrue(logged_in.url.startswith(reverse("users:handle_setup")))
+        session_cookie = logged_in.cookies[settings.SESSION_COOKIE_NAME]
+        self.assertEqual(int(session_cookie["max-age"]), 10 * 365 * 24 * 60 * 60)
         address.refresh_from_db()
         self.assertTrue(address.verified)
 
@@ -99,13 +96,19 @@ class PasswordlessAuthTests(TestCase):
         response = self.client.get(reverse("login"), {"next": "https://evil.example/steal"})
 
         self.assertEqual(response.context["next"], reverse("maps:index"))
-        self.assertNotIn("evil.example", response.context["google_url"])
 
     def test_invalid_magic_link_returns_to_auth_with_error(self):
         response = self.client.get(reverse("users:magic_login"), follow=True)
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "invalid or has expired")
+
+    def test_google_auth_routes_are_not_available(self):
+        self.assertEqual(self.client.get("/accounts/google/start/").status_code, 404)
+        self.assertEqual(
+            self.client.get("/accounts/google/login/callback/").status_code,
+            404,
+        )
 
     def test_passwordless_user_cannot_bypass_handle_setup(self):
         user = User.objects.create(username="user-pending", email="pending@example.com")
@@ -140,93 +143,3 @@ class PasswordlessAuthTests(TestCase):
         self.assertContains(invalid, "Start and end", status_code=400)
         self.assertEqual(duplicate.status_code, 400)
         self.assertContains(duplicate, "already taken", status_code=400)
-
-    def test_google_start_shows_branded_error_when_unconfigured(self):
-        response = self.client.get(reverse("users:google_start"), {"next": reverse("maps:new")})
-
-        self.assertEqual(response.status_code, 302)
-        follow = self.client.get(response.url)
-        self.assertContains(follow, "Google sign-in is not configured yet")
-        self.assertEqual(follow.context["next"], reverse("maps:new"))
-
-    @override_settings(
-        GOOGLE_OAUTH_CLIENT_ID="client-id",
-        GOOGLE_OAUTH_CLIENT_SECRET="client-secret",
-        SOCIALACCOUNT_PROVIDERS={
-            "google": {
-                "APPS": [
-                    {"client_id": "client-id", "secret": "client-secret", "key": ""}
-                ],
-                "SCOPE": ["profile", "email"],
-                "AUTH_PARAMS": {"access_type": "online"},
-                "OAUTH_PKCE_ENABLED": True,
-            }
-        },
-    )
-    def test_google_start_preserves_destination_and_starts_oauth(self):
-        response = self.client.get(reverse("users:google_start"), {"next": reverse("maps:new")})
-
-        self.assertEqual(response.status_code, 302)
-        self.assertTrue(response.url.startswith(reverse("google_login")))
-        params = parse_qs(urlsplit(response.url).query)
-        self.assertEqual(params["process"], ["login"])
-        self.assertIn(reverse("users:handle_setup"), params["next"][0])
-        oauth = self.client.get(response.url)
-        self.assertEqual(oauth.status_code, 302)
-        self.assertTrue(oauth.url.startswith("https://accounts.google.com/"))
-
-
-class SocialAccountAdapterTests(TestCase):
-    def _sociallogin(self, email):
-        return SimpleNamespace(
-            email_addresses=[SimpleNamespace(email=email, verified=True)],
-        )
-
-    def test_verified_google_email_matches_one_existing_user(self):
-        user = User.objects.create_user(username="existing", email="owner@example.com")
-        sociallogin = self._sociallogin("OWNER@example.com")
-        adapter = UnconsciousSocialAccountAdapter()
-
-        with patch.object(adapter, "can_authenticate_by_email", return_value=True):
-            matched = adapter.authenticate_by_email(sociallogin)
-
-        self.assertEqual(matched, (user, "owner@example.com"))
-
-    def test_verified_google_email_never_selects_from_duplicates(self):
-        User.objects.create_user(username="first", email="owner@example.com")
-        User.objects.create_user(username="second", email="OWNER@example.com")
-        sociallogin = self._sociallogin("owner@example.com")
-        adapter = UnconsciousSocialAccountAdapter()
-
-        with patch.object(adapter, "can_authenticate_by_email", return_value=True):
-            matched = adapter.authenticate_by_email(sociallogin)
-
-        self.assertIsNone(matched)
-        self.assertEqual(sociallogin._unconscious_duplicate_email, "owner@example.com")
-
-    def test_google_verified_match_marks_email_before_allauth_accepts_login(self):
-        user = User.objects.create_user(
-            username="legacy",
-            email="owner@example.com",
-            password="legacy-password",
-        )
-        EmailAddress.objects.create(
-            user=user,
-            email="owner@example.com",
-            primary=True,
-            verified=False,
-        )
-        sociallogin = SimpleNamespace(
-            user=user,
-            _did_authenticate_by_email="owner@example.com",
-        )
-
-        UnconsciousSocialAccountAdapter().pre_social_login(
-            RequestFactory().get("/accounts/google/login/callback/"),
-            sociallogin,
-        )
-
-        address = EmailAddress.objects.get(user=user)
-        self.assertTrue(address.verified)
-        user.refresh_from_db()
-        self.assertTrue(user.has_usable_password())

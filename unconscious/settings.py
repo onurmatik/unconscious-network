@@ -73,6 +73,10 @@ DEBUG = env_bool('DEBUG', default=True)
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 SECURE_SSL_REDIRECT = env_bool('DJANGO_SECURE_SSL_REDIRECT', default=not DEBUG)
 SESSION_COOKIE_SECURE = env_bool('DJANGO_SESSION_COOKIE_SECURE', default=not DEBUG)
+SESSION_COOKIE_AGE = env_optional_positive_int('DJANGO_SESSION_COOKIE_AGE') or (
+    10 * 365 * 24 * 60 * 60
+)
+SESSION_EXPIRE_AT_BROWSER_CLOSE = False
 CSRF_COOKIE_SECURE = env_bool('DJANGO_CSRF_COOKIE_SECURE', default=not DEBUG)
 SECURE_HSTS_SECONDS = int(os.environ.get('DJANGO_SECURE_HSTS_SECONDS', '0' if DEBUG else '31536000'))
 
@@ -99,8 +103,6 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'allauth',
     'allauth.account',
-    'allauth.socialaccount',
-    'allauth.socialaccount.providers.google',
     'ninja',
     'users',
     'maps',
@@ -207,7 +209,6 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 AUTHENTICATION_BACKENDS = [
     'django.contrib.auth.backends.ModelBackend',
     'sesame.backends.ModelBackend',
-    'allauth.account.auth_backends.AuthenticationBackend',
 ]
 
 LOGIN_URL = 'login'
@@ -215,38 +216,10 @@ LOGIN_REDIRECT_URL = 'maps:index'
 
 SESAME_MAX_AGE = 600
 
-ACCOUNT_ADAPTER = 'users.adapters.UnconsciousAccountAdapter'
 ACCOUNT_LOGIN_METHODS = {'email'}
 ACCOUNT_SIGNUP_FIELDS = ['email*']
 ACCOUNT_EMAIL_VERIFICATION = 'none'
 ACCOUNT_UNIQUE_EMAIL = True
-
-SOCIALACCOUNT_ADAPTER = 'users.adapters.UnconsciousSocialAccountAdapter'
-SOCIALACCOUNT_AUTO_SIGNUP = True
-SOCIALACCOUNT_EMAIL_AUTHENTICATION = True
-SOCIALACCOUNT_EMAIL_AUTHENTICATION_AUTO_CONNECT = True
-SOCIALACCOUNT_LOGIN_ON_GET = True
-
-GOOGLE_OAUTH_CLIENT_ID = os.environ.get('GOOGLE_OAUTH_CLIENT_ID', '')
-GOOGLE_OAUTH_CLIENT_SECRET = os.environ.get('GOOGLE_OAUTH_CLIENT_SECRET', '')
-SOCIALACCOUNT_PROVIDERS = {
-    'google': {
-        'APPS': (
-            [
-                {
-                    'client_id': GOOGLE_OAUTH_CLIENT_ID,
-                    'secret': GOOGLE_OAUTH_CLIENT_SECRET,
-                    'key': '',
-                }
-            ]
-            if GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET
-            else []
-        ),
-        'SCOPE': ['profile', 'email'],
-        'AUTH_PARAMS': {'access_type': 'online'},
-        'OAUTH_PKCE_ENABLED': True,
-    }
-}
 
 SITEHITS_BOT_TRACKING_ENABLED = env_bool('SITEHITS_BOT_TRACKING_ENABLED', default=not DEBUG)
 SITEHITS_BOT_EVENTS_URL = 'https://sitehits.io/api/bot-events'

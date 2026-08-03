@@ -10,7 +10,7 @@ whitenoise==6.12.0
 requests
 pillow
 django-sesame
-django-allauth[socialaccount]==65.18.0
+django-allauth==65.18.0
 django-widget-tweaks
 django-ses[events]
 
