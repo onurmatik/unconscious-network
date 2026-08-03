@@ -102,7 +102,7 @@
   {% block extra_head %}{% endblock %}
 <script defer src="https://sitehits.io/js/script.js" data-site-key="sh_WSm6ZW3KUd_b8U-_gWUZBs1F" data-api-url="https://sitehits.io/api/events"></script>
 </head>
-<body class="min-h-screen antialiased">
+<body class="flex min-h-screen flex-col antialiased">
   <header class="sticky top-0 z-50 h-16 border-b border-stone-200 bg-[#FBFBF9]/80 px-4 backdrop-blur-md sm:px-6">
     <div class="flex h-full w-full items-center justify-between gap-4">
       <a href="{% url 'maps:index' %}" class="flex items-center gap-2 text-stone-900 transition-opacity hover:opacity-80 sm:gap-3">
@@ -177,7 +177,7 @@
     </div>
   {% endif %}
 
-  <main>
+  <main class="flex-1">
     {% block content %}{% endblock %}
   </main>
 

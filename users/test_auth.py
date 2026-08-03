@@ -19,6 +19,8 @@ class PasswordlessAuthTests(TestCase):
         self.assertContains(login_response, "Send magic link")
         self.assertNotContains(login_response, "Google")
         self.assertNotContains(login_response, 'name="password"')
+        self.assertContains(login_response, '<body class="flex min-h-screen flex-col antialiased">')
+        self.assertContains(login_response, '<main class="flex-1">')
         self.assertEqual(login_response.context["next"], reverse("maps:index"))
         self.assertContains(signup_response, "Create your account")
         self.assertEqual(signup_response.context["next"], reverse("maps:new"))
