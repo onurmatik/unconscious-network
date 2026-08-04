@@ -170,6 +170,114 @@ class ConceptMapVersion(models.Model):
         return self.concept_map.owner
 
 
+class MapAnchor(models.Model):
+    VISIBILITY_PUBLIC = "public"
+    VISIBILITY_PRIVATE = "private"
+    VISIBILITY_CHOICES = (
+        (VISIBILITY_PUBLIC, "Public"),
+        (VISIBILITY_PRIVATE, "Private"),
+    )
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    concept_map = models.ForeignKey(
+        ConceptMap,
+        on_delete=models.CASCADE,
+        related_name="anchors",
+    )
+    creator = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="map_anchors",
+    )
+    label = models.CharField(max_length=180)
+    normalized_label = models.CharField(max_length=180)
+    context_text = models.TextField(blank=True)
+    visibility = models.CharField(
+        max_length=12,
+        choices=VISIBILITY_CHOICES,
+        default=VISIBILITY_PRIVATE,
+    )
+    is_default = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("created_at", "id")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("concept_map", "creator", "normalized_label"),
+                name="unique_map_anchor_per_creator_label",
+            ),
+            models.UniqueConstraint(
+                fields=("concept_map",),
+                condition=models.Q(is_default=True),
+                name="unique_default_anchor_per_map",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(is_default=False) | models.Q(visibility="public"),
+                name="default_map_anchor_must_be_public",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=("concept_map", "visibility", "created_at")),
+            models.Index(fields=("creator", "concept_map", "created_at")),
+        ]
+
+    def __str__(self):
+        return f"{self.label} ({self.get_visibility_display()})"
+
+    def save(self, *args, **kwargs):
+        self.label = " ".join(str(self.label or "").strip().split())[:180]
+        self.normalized_label = " ".join(self.label.split()).casefold()[:180]
+        super().save(*args, **kwargs)
+
+
+class MapAnchorEvaluation(models.Model):
+    anchor = models.ForeignKey(
+        MapAnchor,
+        on_delete=models.CASCADE,
+        related_name="evaluations",
+    )
+    version = models.ForeignKey(
+        ConceptMapVersion,
+        on_delete=models.CASCADE,
+        related_name="anchor_evaluations",
+        null=True,
+        blank=True,
+    )
+    artifact_key = models.CharField(max_length=255)
+    draft_revision = models.DateTimeField(null=True, blank=True)
+    provider = models.CharField(max_length=32)
+    model = models.CharField(max_length=180)
+    dimensions = models.PositiveIntegerField(null=True, blank=True)
+    node_overlay = models.JSONField(default=dict)
+    metadata = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-updated_at",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=("anchor", "artifact_key"),
+                name="unique_anchor_artifact_evaluation",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(version__isnull=False, draft_revision__isnull=True)
+                    | models.Q(version__isnull=True, draft_revision__isnull=False)
+                ),
+                name="anchor_evaluation_has_one_artifact",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=("version", "anchor")),
+        ]
+
+    def __str__(self):
+        return f"{self.anchor.label}: {self.artifact_key}"
+
+
 class ConceptNode(models.Model):
     SOURCE_USER = "user"
     SOURCE_AI_EXPANDED = "ai_expanded"

@@ -27,6 +27,13 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
 - `ConceptMap`: title, UUID public id, owner, optional `forked_from` reference, raw input, expansion flag, model metadata, graph JSON, and `created_at`.
 - `ConceptNode`: label, source type (`user` or `ai_expanded`), embedding vector, and projection metadata.
 - `ConceptEdge`: source, target, similarity, and weight.
+- `MapAnchor`: map-scoped lens label, normalized label, creator, contextual
+  embedding text, public/private visibility, optional public-default flag, and
+  timestamps. Labels are case-insensitively unique per user and map, with a
+  maximum of 20 per user/map and at most one public default per map.
+- `MapAnchorEvaluation`: cached node similarity, score, and rank overlay for a
+  published version or timestamped draft revision, including the effective
+  embedding provider and model.
 - `UserProfile`: one-to-one profile for Django `User`, with a unique public
   handle used for attribution without exposing the account email.
 
@@ -40,9 +47,17 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
 - `GET /api/maps/{public_id}/versions/{version_number}/`: fetch a permanent,
   publicly readable published snapshot as structured JSON.
 - `GET /api/maps/`: list recent public maps for the atlas index.
+- `GET|POST /api/maps/{public_id}/anchors/`: list visible lenses or create a
+  public owner lens/private viewer lens.
+- `GET /api/maps/{public_id}/anchors/{anchor_id}/overlay/`: resolve and cache a
+  lens for a published version or the owner's current draft revision.
+- `PATCH|DELETE /api/maps/{public_id}/anchors/{anchor_id}/`: let the owner
+  choose/clear the public default, or let a lens creator delete their lens.
 - `POST /api/maps/{public_id}/versions/{version_number}/fork/`: create an owned
   copy of a published version for the current user.
-- Any mutation endpoint for an existing map must require ownership. Non-owners can read and fork, but cannot edit the original map.
+- Graph mutations require ownership. Authenticated viewers may create and
+  delete only their own private anchor lenses; those lenses never mutate the
+  map artifact.
 - Map detail pages link directly to the JSON endpoint for the snapshot being
   displayed. Graph responses expose nodes, edges, pairwise distances, and
   rendering metadata, but not embedding vectors.
@@ -108,10 +123,21 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
   accessible segmented control for the available 2/3/4 variants. Switching is
   client-side only and must preserve node coordinates, distances, edges,
   anchor values, and the current zoom/pan transform.
-- Preserve an optional anchor's exact user-entered label. Treat it as a ranked
-  color lens over the fixed graph, never as a synthetic MDS node: show the
-  anchor, farther-to-closer scale, and closest ranks in a persistent bar while
-  keeping every base node the same size.
+- Treat anchors as a map-level lens collection, separate from graph metadata.
+  Owners create public map lenses and may choose one default; authenticated
+  viewers create private lenses visible only to themselves. Guests may switch
+  public lenses but must sign in to add one.
+- Map Detail provides `No anchor`, grouped `Map anchors` and `My anchors`, plus
+  an accessible add/manage modal. A newly created lens becomes active locally;
+  each page load starts from the owner default or `No anchor`. Personal choices
+  are not persisted or encoded in the URL.
+- Preserve each anchor's exact user-entered label and contextualize it once.
+  Treat evaluation as a ranked color overlay over the fixed graph, never as an
+  MDS node: switching lenses cannot alter nodes, coordinates, edges, pair
+  distances, clusters, or base node size.
+- The create-map form has no anchor input. Landing cards, public API graph
+  payloads, and social images may apply only the owner's public default; a
+  personal anchor must never leak to a public surface.
 - Keep semantic node coordinates immutable during label layout. Place measured
   text boxes around those fixed nodes with deterministic collision avoidance,
   treating other nodes and cluster-label pills as obstacles.
@@ -143,7 +169,12 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
 
 - Unit tests for concept parsing, normalization, dedupe, similarity calculation, all-pair distance generation, thresholding, and top-k edge generation.
 - Service tests with mocked OpenAI embedding and expansion responses.
-- API tests for creating maps, fetching maps, listing recent maps, invalid input, empty input, oversized input, missing API key, UUID public ids, owner-only mutations, read-only non-owner access, and forking.
+- API tests for creating maps, fetching maps, listing recent maps, invalid input, empty input, oversized input, missing API key, UUID public ids, owner-only graph mutations, read-only non-owner access, forking, and owner/viewer/guest anchor permissions.
+- Anchor model/service tests cover visibility, one default, case-insensitive
+  uniqueness, the 20-lens limit, cascade deletion, immutable graph geometry,
+  draft cache invalidation, and per-version embedding models.
+- Migration tests convert legacy embedded anchors and cached scores without
+  rewriting immutable version JSON.
 - Template/UI smoke tests for initial page rendering and graph payload hydration.
 - Pure JavaScript tests for deterministic fixed-node label placement, collision
   removal, cluster-label obstacles, compact disclosure, and leader endpoints.
@@ -160,6 +191,8 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
 - Public saved maps are visible by UUID URL and recent atlas list.
 - Creating and forking maps require an authenticated user so ownership can be enforced.
 - Non-owners can read public maps but cannot mutate the original map.
+- Authenticated non-owners can attach private anchor lenses to a public map;
+  these are user-specific overlays rather than map mutations.
 - No background job queue in v1; requests run synchronously with clear loading and error states.
 - OpenAI generation and the default embedding path use `OPENAI_API_KEY`.
   Cohere embeddings use `COHERE_API_KEY` only when explicitly selected; a

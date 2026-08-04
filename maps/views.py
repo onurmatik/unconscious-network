@@ -9,6 +9,7 @@ from django.views.decorators.cache import cache_control
 from django.views.decorators.http import require_POST, require_safe
 
 from .entitlements import ProRequiredError, create_with_entitlement
+from .anchors import anchor_collection_payload, graph_with_default_anchor
 from .models import ConceptMap, ConceptMapVersion
 from .social import render_social_image, social_preview_for_version
 from .services import (
@@ -154,18 +155,15 @@ def my_maps(request):
 def new_map(request):
     context = {
         "seed": "",
-        "anchor": "",
     }
     if request.method == "POST":
         context["seed"] = request.POST.get("seed", "")
-        context["anchor"] = request.POST.get("anchor", "")
         try:
             concept_map = create_with_entitlement(
                 request.user,
                 lambda: create_map_draft_from_seed(
                     request.user,
                     seed=context["seed"],
-                    anchor=context["anchor"],
                 ),
             )
         except ProRequiredError as exc:
@@ -201,15 +199,20 @@ def detail(request, public_id: UUID):
     version = None if showing_draft else concept_map.latest_published_version
     graph_payload = _graph_payload_or_error(
         lambda: (
-            strict_graph_json_payload(
-                concept_map.draft_graph_json,
-                concept_map.draft_node_records,
-                include_descriptions=True,
-            )
+            graph_with_default_anchor(
+                strict_graph_json_payload(
+                    concept_map.draft_graph_json,
+                    concept_map.draft_node_records,
+                    include_descriptions=True,
+                ),
+                concept_map,
+            )[0]
             if showing_draft
             else graph_json_for_version(version)
         )
     )
+    anchors = anchor_collection_payload(concept_map, request.user)
+    active_anchor = graph_payload.get("meta", {}).get("anchor") if isinstance(graph_payload, dict) else None
     title = concept_map.draft_title if showing_draft else version.title
     api_json_url = _draft_api_url(concept_map) if showing_draft else _version_api_url(version)
     social_preview = None
@@ -241,9 +244,16 @@ def detail(request, public_id: UUID):
             "draft_items_text": draft_items_text(concept_map),
             "draft_sets": draft_sets(concept_map),
             "draft_is_multi_set": draft_is_multi_set(concept_map),
-            "draft_anchor": draft_anchor_label(concept_map),
-            "draft_anchor_suggestions": draft_anchor_suggestions(concept_map),
+            "draft_anchor_suggestions": anchor_suggestions_from_metadata(
+                concept_map.draft_model_metadata if showing_draft else version.model_metadata
+            ),
             "draft_expand": concept_map.draft_expand,
+            "map_anchors": anchors["anchors"],
+            "active_anchor_id": str(active_anchor.get("id")) if isinstance(active_anchor, dict) and active_anchor.get("id") else "",
+            "anchor_limit": anchors["limit"],
+            "can_add_anchor": anchors["can_add"],
+            "anchor_target": "draft" if showing_draft else "version",
+            "anchor_version": version.version_number if version else None,
         },
     )
 
@@ -271,6 +281,9 @@ def version_detail(request, public_id: UUID, version_number: int):
             args=[concept_map.public_id, version.version_number],
         ),
     )
+    graph_payload = _graph_payload_or_error(lambda: graph_json_for_version(version))
+    anchors = anchor_collection_payload(concept_map, request.user)
+    active_anchor = graph_payload.get("meta", {}).get("anchor") if isinstance(graph_payload, dict) else None
     return render(
         request,
         "maps/detail.html",
@@ -278,7 +291,7 @@ def version_detail(request, public_id: UUID, version_number: int):
             "concept_map": concept_map,
             "version": version,
             "version_history": concept_map.versions.all(),
-            "graph_payload": _graph_payload_or_error(lambda: graph_json_for_version(version)),
+            "graph_payload": graph_payload,
             "api_json_url": _version_api_url(version),
             "title": version.title,
             "social_preview": social_preview,
@@ -291,10 +304,15 @@ def version_detail(request, public_id: UUID, version_number: int):
             "draft_items_text": draft_items_text(concept_map),
             "draft_sets": draft_sets(concept_map),
             "draft_is_multi_set": draft_is_multi_set(concept_map),
-            "draft_anchor": draft_anchor_label(concept_map),
-            "draft_anchor_suggestions": draft_anchor_suggestions(concept_map),
+            "draft_anchor_suggestions": anchor_suggestions_from_metadata(version.model_metadata),
             "draft_expand": concept_map.draft_expand,
             "permalink_view": True,
+            "map_anchors": anchors["anchors"],
+            "active_anchor_id": str(active_anchor.get("id")) if isinstance(active_anchor, dict) and active_anchor.get("id") else "",
+            "anchor_limit": anchors["limit"],
+            "can_add_anchor": anchors["can_add"],
+            "anchor_target": "version",
+            "anchor_version": version.version_number,
         },
     )
 
@@ -349,7 +367,7 @@ def update_draft(request, public_id: UUID):
                     terms=terms,
                     relationship_mode=_draft_relationship_mode(concept_map, request.POST.get("relationship_mode")),
                     expand_with_ai=action == "expand",
-                    anchor=request.POST.get("anchor", ""),
+                    anchor=request.POST.get("anchor"),
                 )
             else:
                 terms = terms_from_element_payload(
@@ -361,7 +379,7 @@ def update_draft(request, public_id: UUID):
                     terms=terms,
                     relationship_mode=_draft_relationship_mode(concept_map, request.POST.get("relationship_mode")),
                     expand_with_ai=action == "expand",
-                    anchor=request.POST.get("anchor", ""),
+                    anchor=request.POST.get("anchor"),
                 )
         else:
             update_map_draft(
@@ -370,7 +388,7 @@ def update_draft(request, public_id: UUID):
                 raw_input=request.POST.get("concepts", ""),
                 expand=request.POST.get("expand") == "on",
                 relationship_mode=_draft_relationship_mode(concept_map, request.POST.get("relationship_mode")),
-                anchor=request.POST.get("anchor", ""),
+                anchor=request.POST.get("anchor"),
             )
     except (GraphInputError, OpenAISetupError) as exc:
         messages.error(request, str(exc))
@@ -449,23 +467,15 @@ def draft_is_multi_set(concept_map):
     return concept_map.draft_model_metadata.get("map_mode") == "multi_set"
 
 
-def draft_anchor_label(concept_map):
-    anchor = concept_map.draft_model_metadata.get("anchor") or {}
-    if isinstance(anchor, dict):
-        return str(anchor.get("label") or "")
-    return ""
-
-
-def draft_anchor_suggestions(concept_map):
-    suggestions = concept_map.draft_model_metadata.get("anchor_suggestions") or []
+def anchor_suggestions_from_metadata(metadata):
+    suggestions = (metadata or {}).get("anchor_suggestions") or []
     if not isinstance(suggestions, list):
         return []
-    normalized_anchor = draft_anchor_label(concept_map).casefold()
     return [
         {
             "label": str(suggestion.get("label") or ""),
             "rationale": str(suggestion.get("rationale") or ""),
-            "selected": str(suggestion.get("label") or "").casefold() == normalized_anchor,
+            "selected": False,
         }
         for suggestion in suggestions
         if isinstance(suggestion, dict) and suggestion.get("label")

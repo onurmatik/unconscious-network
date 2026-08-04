@@ -9,11 +9,29 @@ from unittest.mock import patch
 
 from PIL import Image
 from django.contrib.auth.models import User
+from django.db import IntegrityError, transaction
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
+from .anchors import (
+    AnchorConflictError,
+    AnchorLimitError,
+    apply_evaluation,
+    base_graph_payload,
+    create_anchor,
+    evaluate_anchor,
+    graph_with_default_anchor,
+    set_default_anchor,
+)
 from .jobs import run_map_generation_job
-from .models import ConceptMap, ConceptMapVersion, MapGenerationJob
+from .models import (
+    ConceptMap,
+    ConceptMapVersion,
+    MapAnchor,
+    MapAnchorEvaluation,
+    MapGenerationJob,
+)
 from .services import (
     ConceptTerm,
     CLUSTER_LABEL_VERSION,
@@ -21,6 +39,7 @@ from .services import (
     GraphInputError,
     SEMANTIC_MDS_LAYOUT,
     available_cluster_variant_counts,
+    apply_anchor_overlay,
     build_edge_records,
     build_node_records,
     cosine_similarity,
@@ -323,7 +342,7 @@ class GraphServiceTests(TestCase):
         COHERE_EMBEDDING_DIMENSIONS=None,
     )
     @patch("maps.services._cohere_client")
-    def test_cohere_anchor_overlay_uses_embedding_client_and_model(self, cohere_client_factory):
+    def test_graph_generation_does_not_embed_legacy_anchor_with_cohere(self, cohere_client_factory):
         cohere_client = FakeCohere()
         cohere_client_factory.return_value = cohere_client
         terms = [
@@ -341,16 +360,11 @@ class GraphServiceTests(TestCase):
         )
 
         cohere_client_factory.assert_called_once_with()
-        self.assertEqual(len(cohere_client.requests), 2)
-        self.assertEqual(
-            cohere_client.requests[1]["texts"],
-            ["freedom: freedom as a contextual reference concept"],
+        self.assertEqual(len(cohere_client.requests), 1)
+        self.assertNotIn("anchor", payload["graph_json"]["meta"])
+        self.assertTrue(
+            all("anchor_score" not in node for node in payload["graph_json"]["nodes"])
         )
-        self.assertEqual(
-            payload["graph_json"]["meta"]["anchor"]["model"],
-            "embed-multilingual-v3.0",
-        )
-        self.assertEqual(payload["graph_json"]["meta"]["anchor"]["provider"], "cohere")
 
     @override_settings(
         EMBEDDING_PROVIDER="cohere",
@@ -851,19 +865,30 @@ class GraphServiceTests(TestCase):
     def test_strict_graph_payload_rejects_invalid_anchor_scores_and_ranks(self):
         generated = generate_graph_payload(
             "liberty\nauthority\nlaw",
-            anchor="freedom",
             client=SeedOpenAI(),
         )
+        anchor_records = deepcopy(generated["node_records"])
+        anchor_metadata = apply_anchor_overlay(
+            anchor_records,
+            anchor="freedom",
+            terms=[
+                ConceptTerm(record["label"], record["normalized_label"], record["source_type"])
+                for record in anchor_records
+            ],
+            client=SeedOpenAI(),
+        )
+        anchor_graph = deepcopy(generated["graph_json"])
+        anchor_graph["meta"]["anchor"] = anchor_metadata
 
-        invalid_score_records = deepcopy(generated["node_records"])
+        invalid_score_records = deepcopy(anchor_records)
         invalid_score_records[0]["projection_metadata"]["anchor_score"] = 1.5
         with self.assertRaisesRegex(GraphInputError, "bounded score"):
-            strict_graph_json_payload(generated["graph_json"], invalid_score_records)
+            strict_graph_json_payload(anchor_graph, invalid_score_records)
 
-        invalid_rank_records = deepcopy(generated["node_records"])
+        invalid_rank_records = deepcopy(anchor_records)
         invalid_rank_records[0]["projection_metadata"]["anchor_rank"] = 3
         with self.assertRaisesRegex(GraphInputError, "ranks do not match"):
-            strict_graph_json_payload(generated["graph_json"], invalid_rank_records)
+            strict_graph_json_payload(anchor_graph, invalid_rank_records)
 
     @override_settings(OPENAI_EMBEDDING_MODEL="text-embedding-3-large", OPENAI_EMBEDDING_DIMENSIONS=1024)
     def test_embed_terms_forwards_supported_dimension_setting(self):
@@ -904,7 +929,7 @@ class GraphServiceTests(TestCase):
         )
         self.assertNotIn("anchor_layout", concept_map.draft_graph_json["meta"])
 
-    def test_anchor_overlay_scores_nodes_without_changing_layout_model(self):
+    def test_graph_generation_keeps_anchor_out_of_base_geometry(self):
         terms = [
             ConceptTerm("liberty", "liberty", "user", "freedom from domination"),
             ConceptTerm("authority", "authority", "user", "legitimate power over others"),
@@ -919,20 +944,16 @@ class GraphServiceTests(TestCase):
             client=SeedOpenAI(),
         )
 
-        nodes = payload["graph_json"]["nodes"]
         self.assertEqual(payload["graph_json"]["meta"]["layout_model"], SEMANTIC_MDS_LAYOUT)
         self.assertNotIn("anchor_layout", payload["graph_json"]["meta"])
-        self.assertEqual(payload["graph_json"]["meta"]["anchor"]["label"], "freedom")
-        self.assertTrue(payload["graph_json"]["meta"]["anchor"]["embedding_text"].startswith("freedom:"))
-        self.assertNotIn("contextualized", payload["graph_json"]["meta"]["anchor"]["embedding_text"])
-        self.assertEqual(payload["graph_json"]["meta"]["anchor"]["score_method"], "within_map_min_max")
+        self.assertNotIn("anchor", payload["graph_json"]["meta"])
         self.assertEqual(
             [suggestion["label"] for suggestion in payload["graph_json"]["meta"]["anchor_suggestions"]],
             ["security"],
         )
-        self.assertEqual(nodes[0]["anchor_rank"], 1)
-        self.assertLess(nodes[1]["anchor_score"], nodes[0]["anchor_score"])
-        self.assertNotIn("layout_role", nodes[0])
+        self.assertTrue(
+            all("anchor_rank" not in node for node in payload["graph_json"]["nodes"])
+        )
 
     def test_anchor_overlay_preserves_base_geometry_and_cluster_labels(self):
         terms = [
@@ -963,16 +984,9 @@ class GraphServiceTests(TestCase):
             base["graph_json"]["meta"]["clusters"],
             anchored["graph_json"]["meta"]["clusters"],
         )
-        anchored_nodes = anchored["graph_json"]["nodes"]
-        self.assertEqual(
-            sorted(node["anchor_rank"] for node in anchored_nodes),
-            list(range(1, len(anchored_nodes) + 1)),
-        )
-        self.assertTrue(all(0.0 <= node["anchor_score"] <= 1.0 for node in anchored_nodes))
-        by_rank = sorted(anchored_nodes, key=lambda node: node["anchor_rank"])
-        self.assertEqual(
-            [node["anchor_similarity"] for node in by_rank],
-            sorted((node["anchor_similarity"] for node in anchored_nodes), reverse=True),
+        self.assertNotIn("anchor", anchored["graph_json"]["meta"])
+        self.assertTrue(
+            all("anchor_rank" not in node for node in anchored["graph_json"]["nodes"])
         )
 
     def test_generate_graph_expands_and_dedupes_ai_terms(self):
@@ -1436,7 +1450,11 @@ class MapApiTests(TestCase):
         self.assertEqual(job.progress, 100)
         self.assertEqual(job.message, "Draft ready.")
         self.assertEqual(job.concept_map.owner, self.owner)
-        self.assertEqual(job.concept_map.draft_model_metadata["anchor"]["label"], "freedom")
+        self.assertNotIn("anchor", job.concept_map.draft_model_metadata)
+        anchor = job.concept_map.anchors.get()
+        self.assertEqual(anchor.label, "freedom")
+        self.assertTrue(anchor.is_default)
+        self.assertEqual(anchor.visibility, MapAnchor.VISIBILITY_PUBLIC)
         self.assertIsNotNone(job.started_at)
         self.assertIsNotNone(job.finished_at)
 
@@ -1467,7 +1485,8 @@ class MapApiTests(TestCase):
             [node["label"] for node in concept_map.draft_graph_json["nodes"]],
             ["cat", "dog", "hamster"],
         )
-        self.assertEqual(concept_map.draft_model_metadata["anchor"]["label"], "freedom")
+        self.assertNotIn("anchor", concept_map.draft_model_metadata)
+        self.assertEqual(concept_map.anchors.get().label, "freedom")
 
     @patch("maps.api.enqueue_map_generation_job")
     @patch("maps.services._openai_client", return_value=SeedOpenAI())
@@ -1749,6 +1768,376 @@ class MapApiTests(TestCase):
         self.assertFalse(payload["is_owner"])
         self.assertEqual(set(payload["graph"]), {"nodes", "edges", "distances", "meta"})
         self.assertNotIn("embedding_vector", payload["graph"]["nodes"][0])
+
+
+@override_settings(EMBEDDING_PROVIDER="openai")
+class AnchorLensTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(username="anchor-owner", password="test-pass")
+        self.viewer = User.objects.create_user(username="anchor-viewer", password="test-pass")
+        self.other = User.objects.create_user(username="anchor-other", password="test-pass")
+        self.client = Client()
+        with patch("maps.services._openai_client", return_value=SeedOpenAI()):
+            self.concept_map = create_map_draft_from_seed(
+                self.owner,
+                seed="cat, dog, fish",
+            )
+        self.version = publish_map(self.concept_map)
+        self.collection_url = f"/api/maps/{self.concept_map.public_id}/anchors/"
+
+    def _post_anchor(self, user, label, *, target="version", version=None):
+        self.client.force_login(user)
+        body = {"label": label, "target": target}
+        if version is not None:
+            body["version"] = version
+        with patch("maps.anchors._openai_client", return_value=SeedOpenAI()):
+            return self.client.post(
+                self.collection_url,
+                data=body,
+                content_type="application/json",
+            )
+
+    def test_anchor_visibility_is_public_for_owner_and_private_for_viewer(self):
+        owner_response = self._post_anchor(self.owner, "freedom", version=1)
+        self.assertEqual(owner_response.status_code, 200)
+        owner_anchor = owner_response.json()["anchor"]
+        self.assertEqual(owner_anchor["visibility"], MapAnchor.VISIBILITY_PUBLIC)
+        self.assertEqual(owner_anchor["scope"], "map")
+
+        # Uniqueness is scoped to user + map, so a viewer may intentionally use
+        # the same label for a private contextual lens.
+        viewer_response = self._post_anchor(self.viewer, " FREEDOM ", version=1)
+        self.assertEqual(viewer_response.status_code, 200)
+        viewer_anchor = viewer_response.json()["anchor"]
+        self.assertEqual(viewer_anchor["visibility"], MapAnchor.VISIBILITY_PRIVATE)
+        self.assertEqual(viewer_anchor["scope"], "mine")
+
+        self.client.logout()
+        anonymous = self.client.get(self.collection_url).json()
+        self.assertEqual([item["id"] for item in anonymous["anchors"]], [owner_anchor["id"]])
+
+        self.client.force_login(self.viewer)
+        viewer_collection = self.client.get(self.collection_url).json()
+        self.assertEqual(
+            {item["id"] for item in viewer_collection["anchors"]},
+            {owner_anchor["id"], viewer_anchor["id"]},
+        )
+
+        self.client.force_login(self.other)
+        other_collection = self.client.get(self.collection_url).json()
+        self.assertEqual([item["id"] for item in other_collection["anchors"]], [owner_anchor["id"]])
+
+    def test_anchor_permissions_for_guest_owner_and_viewer(self):
+        guest = self.client.post(
+            self.collection_url,
+            data={"label": "freedom", "target": "version"},
+            content_type="application/json",
+        )
+        self.assertEqual(guest.status_code, 401)
+
+        owner_anchor = self._post_anchor(self.owner, "freedom", version=1).json()["anchor"]
+        viewer_anchor = self._post_anchor(self.viewer, "autonomy", version=1).json()["anchor"]
+
+        self.client.force_login(self.viewer)
+        draft_attempt = self._post_anchor(self.viewer, "security", target="draft")
+        self.assertEqual(draft_attempt.status_code, 403)
+        cannot_default = self.client.patch(
+            f"{self.collection_url}{owner_anchor['id']}/",
+            data={"is_default": True},
+            content_type="application/json",
+        )
+        self.assertEqual(cannot_default.status_code, 403)
+        cannot_delete_public = self.client.delete(f"{self.collection_url}{owner_anchor['id']}/")
+        self.assertEqual(cannot_delete_public.status_code, 403)
+
+        self.client.force_login(self.other)
+        hidden_overlay = self.client.get(
+            f"{self.collection_url}{viewer_anchor['id']}/overlay/?target=version&version=1"
+        )
+        self.assertEqual(hidden_overlay.status_code, 404)
+
+        self.client.force_login(self.owner)
+        owner_cannot_see_private = self.client.delete(
+            f"{self.collection_url}{viewer_anchor['id']}/"
+        )
+        self.assertEqual(owner_cannot_see_private.status_code, 404)
+
+        self.client.force_login(self.viewer)
+        deleted = self.client.delete(f"{self.collection_url}{viewer_anchor['id']}/")
+        self.assertEqual(deleted.status_code, 200)
+        self.assertFalse(MapAnchor.objects.filter(pk=viewer_anchor["id"]).exists())
+
+    def test_owner_default_switch_and_delete_falls_back_to_no_anchor(self):
+        first = self._post_anchor(self.owner, "freedom", version=1).json()["anchor"]
+        second = self._post_anchor(self.owner, "authority", version=1).json()["anchor"]
+        self.client.force_login(self.owner)
+
+        first_default = self.client.patch(
+            f"{self.collection_url}{first['id']}/",
+            data={"is_default": True},
+            content_type="application/json",
+        )
+        self.assertEqual(first_default.status_code, 200)
+        self.assertEqual(first_default.json()["active_anchor_id"], first["id"])
+
+        second_default = self.client.patch(
+            f"{self.collection_url}{second['id']}/",
+            data={"is_default": True},
+            content_type="application/json",
+        )
+        self.assertEqual(second_default.status_code, 200)
+        self.assertEqual(second_default.json()["active_anchor_id"], second["id"])
+        self.assertFalse(MapAnchor.objects.get(pk=first["id"]).is_default)
+
+        public_payload = self.client.get(
+            f"/api/maps/{self.concept_map.public_id}/versions/1/"
+        ).json()
+        self.assertEqual(public_payload["active_anchor_id"], second["id"])
+        self.assertEqual(public_payload["graph"]["meta"]["anchor"]["label"], "authority")
+
+        deleted = self.client.delete(f"{self.collection_url}{second['id']}/")
+        self.assertEqual(deleted.status_code, 200)
+        self.assertIsNone(deleted.json()["active_anchor_id"])
+        no_anchor = self.client.get(
+            f"/api/maps/{self.concept_map.public_id}/versions/1/"
+        ).json()
+        self.assertIsNone(no_anchor["active_anchor_id"])
+        self.assertNotIn("anchor", no_anchor["graph"]["meta"])
+
+    def test_database_constraints_reject_multiple_or_private_defaults(self):
+        MapAnchor.objects.create(
+            concept_map=self.concept_map,
+            creator=self.owner,
+            label="freedom",
+            context_text="freedom context",
+            visibility=MapAnchor.VISIBILITY_PUBLIC,
+            is_default=True,
+        )
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            MapAnchor.objects.create(
+                concept_map=self.concept_map,
+                creator=self.owner,
+                label="authority",
+                context_text="authority context",
+                visibility=MapAnchor.VISIBILITY_PUBLIC,
+                is_default=True,
+            )
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            MapAnchor.objects.create(
+                concept_map=self.concept_map,
+                creator=self.viewer,
+                label="private default",
+                context_text="private context",
+                visibility=MapAnchor.VISIBILITY_PRIVATE,
+                is_default=True,
+            )
+
+    def test_duplicate_limit_and_evaluation_cascade(self):
+        with patch("maps.anchors._openai_client", return_value=SeedOpenAI()):
+            anchor, evaluation = create_anchor(
+                self.concept_map,
+                self.owner,
+                label="Freedom",
+                target="version",
+                version_number=1,
+            )
+            with self.assertRaises(AnchorConflictError):
+                create_anchor(
+                    self.concept_map,
+                    self.owner,
+                    label=" freedom ",
+                    target="version",
+                    version_number=1,
+                )
+
+        evaluation_id = evaluation.pk
+        anchor.delete()
+        self.assertFalse(MapAnchorEvaluation.objects.filter(pk=evaluation_id).exists())
+
+        MapAnchor.objects.bulk_create(
+            [
+                MapAnchor(
+                    concept_map=self.concept_map,
+                    creator=self.viewer,
+                    label=f"Lens {index}",
+                    normalized_label=f"lens {index}",
+                    context_text=f"Lens {index}",
+                    visibility=MapAnchor.VISIBILITY_PRIVATE,
+                )
+                for index in range(20)
+            ]
+        )
+        with self.assertRaises(AnchorLimitError):
+            create_anchor(
+                self.concept_map,
+                self.viewer,
+                label="One too many",
+                target="version",
+                version_number=1,
+            )
+
+    def test_evaluation_ranking_preserves_geometry_and_invalidates_draft_cache(self):
+        with patch("maps.anchors._openai_client", return_value=SeedOpenAI()):
+            anchor, first_evaluation = create_anchor(
+                self.concept_map,
+                self.owner,
+                label="freedom",
+                target="draft",
+            )
+
+        base = base_graph_payload(self.concept_map.draft_graph_json)
+        overlaid = apply_evaluation(base, anchor, first_evaluation)
+        geometry_fields = ("id", "x", "y", "cluster")
+        self.assertEqual(
+            [[node[field] for field in geometry_fields] for node in base["nodes"]],
+            [[node[field] for field in geometry_fields] for node in overlaid["nodes"]],
+        )
+        self.assertEqual(base["edges"], overlaid["edges"])
+        self.assertEqual(base["distances"], overlaid["distances"])
+        ranked = sorted(overlaid["nodes"], key=lambda node: node["anchor_rank"])
+        self.assertEqual(
+            [node["anchor_similarity"] for node in ranked],
+            sorted((node["anchor_similarity"] for node in ranked), reverse=True),
+        )
+
+        old_artifact_key = first_evaluation.artifact_key
+        with patch("maps.services._openai_client", return_value=SeedOpenAI()):
+            update_map_draft_from_terms(
+                self.concept_map,
+                terms=parse_concepts("cat\ndog\nhamster"),
+            )
+        self.concept_map.refresh_from_db()
+        anchor.refresh_from_db()
+        with patch("maps.anchors._openai_client", return_value=SeedOpenAI()):
+            refreshed = evaluate_anchor(anchor)
+        self.assertNotEqual(refreshed.artifact_key, old_artifact_key)
+        self.assertFalse(
+            MapAnchorEvaluation.objects.filter(
+                anchor=anchor,
+                artifact_key=old_artifact_key,
+            ).exists()
+        )
+
+    def test_evaluation_uses_each_versions_embedding_model_and_reuses_context(self):
+        anchor = MapAnchor.objects.create(
+            concept_map=self.concept_map,
+            creator=self.owner,
+            label="freedom",
+            context_text="freedom: stable map-specific context",
+            visibility=MapAnchor.VISIBILITY_PUBLIC,
+        )
+        client = SeedOpenAI()
+        with patch("maps.anchors._openai_client", return_value=client):
+            first = evaluate_anchor(anchor, version=self.version)
+
+        self.concept_map.draft_model_metadata = {
+            **self.concept_map.draft_model_metadata,
+            "embedding_provider": "openai",
+            "embedding_model": "text-embedding-next",
+            "embedding_dimensions": 3,
+        }
+        self.concept_map.draft_updated_at = timezone.now()
+        self.concept_map.save(
+            update_fields=["draft_model_metadata", "draft_updated_at", "updated_at"]
+        )
+        second_version = publish_map(self.concept_map)
+        with patch("maps.anchors._openai_client", return_value=client):
+            second = evaluate_anchor(anchor, version=second_version)
+
+        self.assertNotEqual(first.artifact_key, second.artifact_key)
+        self.assertNotEqual(first.model, second.model)
+        self.assertEqual(second.model, "text-embedding-next")
+        self.assertEqual(client.embeddings.requests[-1]["input"], [anchor.context_text])
+        self.assertEqual(anchor.evaluations.filter(version__isnull=False).count(), 2)
+
+    def test_calculation_failure_keeps_base_graph_and_returns_retry_error(self):
+        anchor = MapAnchor.objects.create(
+            concept_map=self.concept_map,
+            creator=self.owner,
+            label="freedom",
+            context_text="freedom",
+            visibility=MapAnchor.VISIBILITY_PUBLIC,
+            is_default=True,
+        )
+
+        class BrokenEmbeddings:
+            def create(self, **_kwargs):
+                raise RuntimeError("provider unavailable")
+
+        broken_client = SimpleNamespace(embeddings=BrokenEmbeddings())
+        with patch("maps.anchors._openai_client", return_value=broken_client):
+            graph, active = graph_with_default_anchor(
+                self.version.graph_json,
+                self.concept_map,
+                version=self.version,
+            )
+        self.assertIsNone(active)
+        self.assertNotIn("anchor", graph["meta"])
+        self.assertEqual(graph["edges"], self.version.graph_json["edges"])
+
+        self.client.logout()
+        with patch("maps.anchors._openai_client", return_value=broken_client):
+            response = self.client.get(
+                f"{self.collection_url}{anchor.id}/overlay/?target=version&version=1"
+            )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("try again", response.json()["detail"].lower())
+
+    def test_public_payload_landing_and_social_image_never_use_personal_anchor(self):
+        public_anchor = self._post_anchor(self.owner, "freedom", version=1).json()["anchor"]
+        self._post_anchor(self.viewer, "private-lens-secret", version=1)
+        self.client.force_login(self.owner)
+        self.client.patch(
+            f"{self.collection_url}{public_anchor['id']}/",
+            data={"is_default": True},
+            content_type="application/json",
+        )
+        self.client.logout()
+
+        public_version = self.client.get(
+            f"/api/maps/{self.concept_map.public_id}/versions/1/"
+        ).json()
+        self.assertEqual(public_version["graph"]["meta"]["anchor"]["label"], "freedom")
+        self.assertNotIn("private-lens-secret", json.dumps(public_version))
+
+        landing = self.client.get(reverse("maps:index"))
+        self.assertContains(landing, "freedom")
+        self.assertNotContains(landing, "private-lens-secret")
+
+        with patch("maps.views.render_social_image", return_value=b"png") as renderer:
+            social = self.client.get(
+                reverse(
+                    "maps:social_image",
+                    args=[self.concept_map.public_id, self.version.version_number],
+                )
+            )
+        self.assertEqual(social.status_code, 200)
+        rendered_graph = renderer.call_args.args[1]
+        self.assertEqual(rendered_graph["meta"]["anchor"]["label"], "freedom")
+        self.assertNotIn("private-lens-secret", json.dumps(rendered_graph))
+
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_legacy_update_anchor_creates_default_and_empty_value_clears_it(self, _client):
+        self.client.force_login(self.owner)
+        with patch("maps.anchors._openai_client", return_value=SeedOpenAI()):
+            created = self.client.patch(
+                f"/api/maps/{self.concept_map.public_id}/draft/items/",
+                data={"items": "cat\ndog\nfish", "anchor": "freedom"},
+                content_type="application/json",
+            )
+        self.assertEqual(created.status_code, 200)
+        self.assertEqual(created.json()["meta"]["anchor"]["label"], "freedom")
+        self.assertIsNotNone(created.json()["active_anchor_id"])
+
+        cleared = self.client.patch(
+            f"/api/maps/{self.concept_map.public_id}/draft/items/",
+            data={"items": "cat\ndog\nfish", "anchor": ""},
+            content_type="application/json",
+        )
+        self.assertEqual(cleared.status_code, 200)
+        self.assertIsNone(cleared.json()["active_anchor_id"])
+        self.assertNotIn("anchor", cleared.json()["graph"]["meta"])
+        self.assertEqual(self.concept_map.anchors.count(), 1)
 
 
 @override_settings(EMBEDDING_PROVIDER="openai")
@@ -2071,7 +2460,8 @@ class TemplateSmokeTests(TestCase):
         self.assertContains(response, "My Maps")
         self.assertContains(response, reverse("maps:my_maps"))
         self.assertContains(response, 'name="seed"')
-        self.assertContains(response, 'name="anchor"')
+        self.assertNotContains(response, 'name="anchor"')
+        self.assertContains(response, "add and switch anchor lenses from the map detail view")
         self.assertContains(response, "Map seed")
         self.assertNotContains(response, "Multiple sets")
         self.assertNotContains(response, 'name="set_label"')
@@ -2124,11 +2514,14 @@ class TemplateSmokeTests(TestCase):
         self.assertContains(response, "Manage items")
         self.assertContains(response, "Revision tools")
         self.assertContains(response, "Add item")
-        self.assertContains(response, "Edit anchor")
+        self.assertContains(response, "Manage anchors")
         self.assertNotContains(response, "Modify clusters")
         self.assertContains(response, "Manage all items")
-        self.assertContains(response, 'name="anchor"')
+        self.assertContains(response, 'name="label"')
         self.assertContains(response, "Anchor concept")
+        self.assertContains(response, "No anchor")
+        self.assertContains(response, "Map anchors")
+        self.assertContains(response, "Add anchor")
         self.assertNotContains(response, "Add set")
         self.assertContains(response, 'name="title"')
         self.assertContains(response, 'data-title-form')

@@ -22,7 +22,6 @@ test('generation form captures values before disabling its controls', async (t) 
   const windowListeners = {};
   const controls = [
     { name: 'seed', value: 'music genres', disabled: false },
-    { name: 'anchor', value: 'freedom', disabled: false },
     { name: '', value: '', disabled: false },
   ];
   const submitLabel = {
@@ -91,7 +90,6 @@ test('generation form captures values before disabling its controls', async (t) 
   assert.equal(request.url, '/api/map-generation-jobs/');
   assert.deepEqual(JSON.parse(request.options.body), {
     seed: 'music genres',
-    anchor: 'freedom',
   });
   assert.equal(redirectUrl, '/maps/generated/');
 });

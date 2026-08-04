@@ -126,7 +126,6 @@
     const formData = new FormData(form);
     return {
       seed: String(formData.get('seed') || ''),
-      anchor: String(formData.get('anchor') || ''),
     };
   }
 

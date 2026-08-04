@@ -28,7 +28,15 @@ The product language is English and the target audience is international.
 - Avoid treating the graph as a faded atmospheric background. Labels, cluster shape, and proximity must remain readable.
 - Prefer visual encodings that make clusters obvious: cluster color, subtle region boundaries, node size, or group labels. Landing cards do not need a regions legend.
 - Browse should preserve the original read-only map. Edit should be labeled or explained as fork behavior, such as "Fork & Edit" or "Edit a Copy", when needed to avoid implying mutation of the original.
-- Landing cards show closest pairs, or anchor proximity when an anchor exists.
+- Landing cards show closest pairs, or anchor proximity when the owner has a
+  public default lens. Personal viewer lenses never appear on landing or social
+  surfaces.
+- Map Detail has an accessible grouped lens selector with `No anchor`, public
+  `Map anchors`, and signed-in `My anchors`. Owners manage public/default
+  lenses; viewers may add and delete only their private lenses.
+- Anchor creation belongs only in Map Detail. The new-map form contains no
+  anchor field, and each fresh visit starts at the owner default or lensless
+  view rather than remembering a personal selection.
 - The new-map creation form follows the latest-map grid as a clearly separate section.
 
 ## Functional Context

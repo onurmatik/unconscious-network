@@ -127,9 +127,9 @@
                   <i data-lucide="plus" class="text-ink/40"></i>
                   Add item
                 </button>
-                <button class="inline-flex w-full items-center gap-2.5 rounded border border-ink/15 bg-white px-3 py-2 text-xs font-medium text-ink/80 hover:border-ink/35" type="button" data-open-items-modal data-items-modal-mode="anchor">
+                <button class="inline-flex w-full items-center gap-2.5 rounded border border-ink/15 bg-white px-3 py-2 text-xs font-medium text-ink/80 hover:border-ink/35" type="button" data-open-anchor-modal>
                   <i data-lucide="anchor" class="text-ink/40"></i>
-                  Edit anchor
+                  Manage anchors
                 </button>
               </div>
             </div>
@@ -142,6 +142,7 @@
         <div class="relative flex min-h-[420px] min-w-0 flex-1 flex-col overflow-hidden bg-white">
           {{ graph_payload|json_script:"detail-graph-data" }}
           {{ concept_map.draft_graph_json|json_script:"draft-revision-data" }}
+          {% include "maps/_anchor_controls.html" %}
           <div class="flex shrink-0 items-start justify-between gap-3 border-b border-ink/10 bg-white px-4 py-2.5">
             <div id="detail-graph-legend" class="min-w-0 flex-1 text-xs text-ink/60" role="note" aria-live="polite"></div>
             <div class="flex shrink-0 items-center gap-2">
@@ -183,19 +184,6 @@
                 <textarea id="items_text" name="items_text" rows="13" class="max-h-[48vh] w-full resize-y rounded border border-ink/15 bg-white px-3 py-2 text-sm leading-6 outline-none focus:border-moss" placeholder="cat&#10;dog&#10;fish">{{ draft_items_text }}</textarea>
                 <p class="mt-2 text-xs text-ink/50">Use one item per line, or separate items with commas.</p>
               </div>
-              <div data-anchor-section>
-                <label class="mb-2 block text-sm font-medium" for="anchor_text">Anchor concept <span class="text-ink/45">(optional)</span></label>
-                <input id="anchor_text" name="anchor" value="{{ draft_anchor }}" autocomplete="off" class="w-full rounded border border-ink/15 bg-white px-3 py-2 text-sm outline-none focus:border-moss" placeholder="freedom">
-                <div class="{% if not draft_anchor_suggestions %}hidden {% endif %}mt-3 flex flex-wrap gap-2" data-anchor-suggestions>
-                  {% for suggestion in draft_anchor_suggestions %}
-                    <button class="inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium {% if suggestion.selected %}border-coral/35 bg-coral/10 text-coral{% else %}border-ink/10 bg-paper text-ink/65 hover:border-ink/25 hover:text-ink{% endif %}" type="button" data-anchor-suggestion="{{ suggestion.label }}" title="{{ suggestion.rationale|default:suggestion.label }}">
-                      <i data-lucide="sparkle" class="h-3.5 w-3.5"></i>
-                      <span class="truncate">{{ suggestion.label }}</span>
-                    </button>
-                  {% endfor %}
-                </div>
-              </div>
-
               <p class="hidden rounded border px-3 py-2 text-sm" data-modal-status></p>
 
               <div class="hidden rounded border border-ink/10 bg-white p-3" data-generation-progress data-generation-complete-detail="Applying the generated draft to the editor..." role="status" aria-live="polite">
@@ -244,9 +232,6 @@
           const addItemInput = editor.querySelector('[data-add-item-input]');
           const addItemSection = editor.querySelector('[data-add-item-section]');
           const manageItemsSection = editor.querySelector('[data-manage-items-section]');
-          const anchorSection = editor.querySelector('[data-anchor-section]');
-          const anchorInput = editor.querySelector('input[name="anchor"]');
-          const anchorSuggestions = editor.querySelector('[data-anchor-suggestions]');
           const expandButton = editor.querySelector('[data-expand-button]');
           const itemsModalKicker = editor.querySelector('[data-items-modal-kicker]');
           const itemsModalTitle = editor.querySelector('[data-items-modal-title]');
@@ -272,7 +257,6 @@
           const csrfToken = editor.querySelector('input[name="csrfmiddlewaretoken"]')?.value || getCookie('csrftoken');
           const focusableSelector = 'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
           let currentItemText = itemsTextarea?.value || '';
-          let currentAnchor = anchorInput?.value || '';
           let currentTitle = titleInput?.value || '';
           let currentGraph = JSON.parse(draftRevisionData?.textContent || graphData.textContent);
           let lastFocusedElement = null;
@@ -357,32 +341,26 @@
             if (!itemsModal) return;
             lastFocusedElement = document.activeElement;
             if (itemsTextarea) itemsTextarea.value = currentItemText;
-            if (anchorInput) anchorInput.value = currentAnchor;
             if (addItemInput) addItemInput.value = '';
             itemsForm.dataset.itemsMode = mode;
             const isAdd = mode === 'add';
-            const isAnchor = mode === 'anchor';
             addItemSection?.classList.toggle('hidden', !isAdd);
             manageItemsSection?.classList.toggle('hidden', mode !== 'manage');
-            anchorSection?.classList.toggle('hidden', isAdd);
             expandButton?.classList.toggle('hidden', mode !== 'manage');
-            if (itemsModalKicker) itemsModalKicker.textContent = isAnchor ? 'Map lens' : 'Draft items';
-            if (itemsModalTitle) itemsModalTitle.textContent = isAdd ? 'Add item' : isAnchor ? 'Edit anchor' : 'Manage items';
+            if (itemsModalKicker) itemsModalKicker.textContent = 'Draft items';
+            if (itemsModalTitle) itemsModalTitle.textContent = isAdd ? 'Add item' : 'Manage items';
             if (itemsModalDescription) {
               itemsModalDescription.textContent = isAdd
                 ? 'Add one concept and regenerate the semantic map.'
-                : isAnchor
-                  ? 'Change the comparison lens without changing the item list.'
-                  : 'Edit the list or anchor, then regenerate the semantic map.';
+                : 'Edit the list, then regenerate the semantic map.';
             }
-            if (itemsSubmitLabel) itemsSubmitLabel.textContent = isAdd ? 'Add & regenerate' : isAnchor ? 'Save anchor' : 'Save & regenerate';
+            if (itemsSubmitLabel) itemsSubmitLabel.textContent = isAdd ? 'Add & regenerate' : 'Save & regenerate';
             editor.querySelectorAll('[data-modal-status]').forEach((status) => status.classList.add('hidden'));
             itemsModal.classList.remove('hidden');
             itemsModal.setAttribute('aria-hidden', 'false');
             document.body.classList.add('overflow-hidden');
             requestAnimationFrame(() => {
               if (isAdd) addItemInput?.focus();
-              else if (isAnchor) anchorInput?.focus();
               else itemsTextarea?.focus();
             });
           }
@@ -393,7 +371,6 @@
             itemsModal.setAttribute('aria-hidden', 'true');
             document.body.classList.remove('overflow-hidden');
             if (itemsTextarea) itemsTextarea.value = currentItemText;
-            if (anchorInput) anchorInput.value = currentAnchor;
             if (lastFocusedElement?.focus) lastFocusedElement.focus();
           }
 
@@ -456,38 +433,11 @@
             const nodes = payload.graph.nodes;
             renderItems(nodes, payload.graph.meta);
             currentItemText = nodes.map((node) => node.label).join('\n');
-            currentAnchor = payload.graph.meta.anchor?.label || '';
             if (itemsTextarea) {
               itemsTextarea.value = currentItemText;
             }
-            if (anchorInput) {
-              anchorInput.value = currentAnchor;
-            }
-            renderAnchorSuggestions(payload.graph.meta.anchor_suggestions);
+            document.dispatchEvent(new CustomEvent('anchor:graph-updated', { detail: payload }));
             setUnpublished(payload.has_unpublished_changes !== false);
-          }
-
-          function renderAnchorSuggestions(suggestions) {
-            if (!anchorSuggestions) return;
-            const items = Array.isArray(suggestions) ? suggestions.filter((suggestion) => suggestion?.label) : [];
-            anchorSuggestions.classList.toggle('hidden', !items.length);
-            anchorSuggestions.innerHTML = items.map((suggestion) => anchorSuggestionButton(suggestion)).join('');
-            if (window.lucide) window.lucide.createIcons();
-          }
-
-          function anchorSuggestionButton(suggestion) {
-            const label = suggestion.label || '';
-            const selectedAnchor = anchorInput?.value || currentAnchor;
-            const selected = label.trim().toLowerCase() === selectedAnchor.trim().toLowerCase();
-            const classes = selected
-              ? 'border-coral/35 bg-coral/10 text-coral'
-              : 'border-ink/10 bg-paper text-ink/65 hover:border-ink/25 hover:text-ink';
-            return `
-              <button class="inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium ${classes}" type="button" data-anchor-suggestion="${escapeHtml(label)}" title="${escapeHtml(suggestion.rationale || label)}">
-                <i data-lucide="sparkle" class="h-3.5 w-3.5"></i>
-                <span class="truncate">${escapeHtml(label)}</span>
-              </button>
-            `;
           }
 
           function renderItems(nodes, meta = {}) {
@@ -604,12 +554,6 @@
           closeItemsModalButtons.forEach((button) => {
             button.addEventListener('click', closeItemsModal);
           });
-          anchorSuggestions?.addEventListener('click', (event) => {
-            const button = event.target.closest('[data-anchor-suggestion]');
-            if (!button || !anchorInput) return;
-            anchorInput.value = button.dataset.anchorSuggestion || '';
-            renderAnchorSuggestions(readAnchorSuggestionButtons());
-          });
           document.addEventListener('keydown', (event) => {
             const openModal = itemsModalIsOpen() ? itemsModal : null;
             if (!openModal) return;
@@ -620,14 +564,6 @@
               trapModalFocus(openModal, event);
             }
           });
-
-          function readAnchorSuggestionButtons() {
-            if (!anchorSuggestions) return [];
-            return Array.from(anchorSuggestions.querySelectorAll('[data-anchor-suggestion]')).map((button) => ({
-              label: button.dataset.anchorSuggestion || '',
-              rationale: button.getAttribute('title') || '',
-            }));
-          }
 
           editor.addEventListener('submit', async (event) => {
             const removeForm = event.target.closest('[data-remove-item-form]');
@@ -651,7 +587,6 @@
               const mode = itemsForm.dataset.itemsMode || 'manage';
               const action = mode === 'manage' ? event.submitter?.value || 'regenerate' : 'regenerate';
               let items = currentItemText;
-              let anchor = currentAnchor;
               if (mode === 'add') {
                 const newItem = addItemInput?.value.trim() || '';
                 if (!newItem) {
@@ -666,25 +601,19 @@
                   return;
                 }
                 items = `${currentItemText}\n${newItem}`;
-              } else if (mode === 'anchor') {
-                anchor = anchorInput?.value || '';
               } else {
                 items = itemsTextarea?.value || '';
-                anchor = anchorInput?.value || '';
               }
               const startingMessage = action === 'expand'
                 ? 'Starting AI expansion...'
                 : mode === 'add'
                   ? 'Adding item and regenerating...'
-                  : mode === 'anchor'
-                    ? 'Updating anchor lens...'
-                    : 'Starting regeneration...';
+                  : 'Starting regeneration...';
               setStatus(startingMessage);
               setItemsFormBusy(true);
               try {
                 const body = {
                   items,
-                  anchor,
                   expand: action === 'expand',
                 };
                 window.MapGeneration.updateProgress(generationProgress, {
@@ -705,9 +634,7 @@
                   ? 'Expanded with AI.'
                   : mode === 'add'
                     ? 'Item added.'
-                    : mode === 'anchor'
-                      ? 'Anchor updated.'
-                      : 'Draft regenerated.';
+                    : 'Draft regenerated.';
                 setStatus(successMessage, 'success');
                 closeItemsModal();
               } catch (error) {
@@ -790,6 +717,7 @@
           </div>
         </div>
         {{ graph_payload|json_script:"detail-graph-data" }}
+        {% include "maps/_anchor_controls.html" %}
         <div class="flex items-start justify-between gap-3 border-b border-ink/10 bg-white px-4 py-2.5">
           <div id="detail-graph-legend" class="min-w-0 flex-1 text-xs text-ink/60" role="note" aria-live="polite"></div>
           <div class="flex shrink-0 items-center gap-2">

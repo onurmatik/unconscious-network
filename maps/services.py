@@ -1732,16 +1732,7 @@ def generate_graph_payload_from_terms(
         edge_records,
         coordinates=coordinates,
     )
-    _report_progress(progress_callback, 78, "Applying the anchor lens...")
-    anchor_metadata = apply_anchor_overlay(
-        node_records,
-        anchor=anchor,
-        terms=terms,
-        client=openai_client,
-        embedding_client=embedding_client,
-        embedding_config=embedding_config,
-    )
-    _report_progress(progress_callback, 86, "Preparing AI anchor suggestions...")
+    _report_progress(progress_callback, 82, "Preparing AI anchor suggestions...")
     anchor_suggestions = suggest_anchor_concepts(
         terms,
         raw_input=raw_input,
@@ -1791,8 +1782,6 @@ def generate_graph_payload_from_terms(
     }
     if embedding_config.fallback_reason:
         model_metadata["embedding_fallback_reason"] = embedding_config.fallback_reason
-    if anchor_metadata:
-        model_metadata["anchor"] = anchor_metadata
     if concept_sets:
         model_metadata["map_mode"] = MAP_MODE_MULTI_SET
         model_metadata["sets"] = concept_sets
@@ -2546,7 +2535,15 @@ def graph_json_for_version(version: ConceptMapVersion) -> dict[str, Any]:
         }
         for index, node in enumerate(version.nodes.all().order_by("id"))
     ]
-    return strict_graph_json_payload(version.graph_json, node_records, include_descriptions=True)
+    graph = strict_graph_json_payload(version.graph_json, node_records, include_descriptions=True)
+    from .anchors import graph_with_default_anchor
+
+    graph, _active_anchor = graph_with_default_anchor(
+        graph,
+        version.concept_map,
+        version=version,
+    )
+    return graph
 
 
 def normalize_title(title: str) -> str:
@@ -2558,11 +2555,11 @@ def create_map_draft_from_seed(
     owner,
     *,
     seed: str,
-    anchor: str = "",
+    anchor: str | None = "",
     progress_callback: ProgressCallback | None = None,
 ) -> ConceptMap:
-    draft = generate_seed_draft(seed, anchor=anchor, progress_callback=progress_callback)
-    return ConceptMap.objects.create(
+    draft = generate_seed_draft(seed, anchor="", progress_callback=progress_callback)
+    concept_map = ConceptMap.objects.create(
         owner=owner,
         draft_title=draft["title"],
         draft_raw_input=draft["raw_input"],
@@ -2573,6 +2570,11 @@ def create_map_draft_from_seed(
         draft_edge_records=draft["edge_records"],
         draft_updated_at=timezone.now(),
     )
+    if anchor:
+        from .anchors import upsert_legacy_owner_anchor
+
+        upsert_legacy_owner_anchor(concept_map, anchor, target="draft")
+    return concept_map
 
 
 def generate_seed_draft(
@@ -2615,16 +2617,16 @@ def create_map_draft(
     raw_input: str,
     expand: bool = False,
     relationship_mode: str = DEFAULT_RELATIONSHIP_MODE,
-    anchor: str = "",
+    anchor: str | None = "",
 ) -> ConceptMap:
     draft = generate_graph_payload(
         raw_input,
         title=title,
         expand=expand,
         relationship_mode=relationship_mode,
-        anchor=anchor,
+        anchor="",
     )
-    return ConceptMap.objects.create(
+    concept_map = ConceptMap.objects.create(
         owner=owner,
         draft_title=draft["title"],
         draft_raw_input=draft["raw_input"],
@@ -2635,6 +2637,11 @@ def create_map_draft(
         draft_edge_records=draft["edge_records"],
         draft_updated_at=timezone.now(),
     )
+    if anchor:
+        from .anchors import upsert_legacy_owner_anchor
+
+        upsert_legacy_owner_anchor(concept_map, anchor, target="draft")
+    return concept_map
 
 
 @transaction.atomic
@@ -2671,7 +2678,7 @@ def create_map_draft_from_sets(
 
 @transaction.atomic
 def update_map_draft_from_seed(concept_map: ConceptMap, *, seed: str, anchor: str | None = None) -> ConceptMap:
-    draft = generate_seed_draft(seed, anchor=_anchor_label_for_update(concept_map, anchor))
+    draft = generate_seed_draft(seed, anchor="")
     concept_map.draft_title = draft["title"]
     concept_map.draft_raw_input = draft["raw_input"]
     concept_map.draft_expand = draft["expand"]
@@ -2693,6 +2700,10 @@ def update_map_draft_from_seed(concept_map: ConceptMap, *, seed: str, anchor: st
             "updated_at",
         ]
     )
+    if anchor is not None:
+        from .anchors import upsert_legacy_owner_anchor
+
+        upsert_legacy_owner_anchor(concept_map, anchor, target="draft")
     return concept_map
 
 
@@ -2735,7 +2746,7 @@ def update_map_draft_from_terms(
         expansion_model_used=expand_with_ai,
         input_mode=INPUT_MODE_CONCEPT_LIST,
         generation_source="draft_sidebar",
-        anchor=_anchor_label_for_update(concept_map, anchor),
+        anchor="",
         client=openai_client,
         progress_callback=progress_callback,
     )
@@ -2760,6 +2771,10 @@ def update_map_draft_from_terms(
             "updated_at",
         ]
     )
+    if anchor is not None:
+        from .anchors import upsert_legacy_owner_anchor
+
+        upsert_legacy_owner_anchor(concept_map, anchor, target="draft")
     return concept_map
 
 
@@ -2890,8 +2905,8 @@ def remove_map_draft_element(concept_map: ConceptMap, *, element_index: int) -> 
     _replace_cluster_metadata(model_metadata, cluster_metadata)
     model_metadata["embedding_dimensions"] = len(embeddings[0])
     model_metadata["embedding_input_version"] = EMBEDDING_INPUT_VERSION
-    if model_metadata.get("anchor"):
-        refresh_anchor_overlay_from_records(remaining_records, model_metadata)
+    model_metadata.pop("anchor", None)
+    clear_anchor_overlay(remaining_records)
     graph_json = build_graph_json(
         remaining_records,
         remaining_edges,
@@ -2969,20 +2984,12 @@ def _embeddings_from_node_records(node_records: list[dict[str, Any]]) -> list[li
     return embeddings
 
 
-def _anchor_label_for_update(concept_map: ConceptMap, anchor: str | None) -> str:
-    if anchor is not None:
-        return normalize_anchor_label(anchor)
-    anchor_metadata = concept_map.draft_model_metadata.get("anchor")
-    if isinstance(anchor_metadata, dict):
-        return normalize_anchor_label(str(anchor_metadata.get("label") or ""))
-    return ""
-
-
 def _draft_metadata_after_local_item_change(
     concept_map: ConceptMap,
     node_records: list[dict[str, Any]],
 ) -> dict[str, Any]:
     metadata = dict(concept_map.draft_model_metadata or {})
+    metadata.pop("anchor", None)
     if metadata.get("layout_model") != SEMANTIC_MDS_LAYOUT:
         raise GraphInputError("Only semantic MDS drafts can be edited.")
     mode = normalize_relationship_mode(metadata.get("relationship_mode"))
@@ -3042,7 +3049,7 @@ def update_map_draft(
         title=title,
         expand=expand,
         relationship_mode=relationship_mode,
-        anchor=_anchor_label_for_update(concept_map, anchor),
+        anchor="",
     )
     concept_map.draft_title = draft["title"]
     concept_map.draft_raw_input = draft["raw_input"]
@@ -3065,6 +3072,10 @@ def update_map_draft(
             "updated_at",
         ]
     )
+    if anchor is not None:
+        from .anchors import upsert_legacy_owner_anchor
+
+        upsert_legacy_owner_anchor(concept_map, anchor, target="draft")
     return concept_map
 
 
@@ -3081,16 +3092,24 @@ def publish_map(concept_map: ConceptMap) -> ConceptMapVersion:
         or 0
     ) + 1
 
+    node_records = deepcopy(concept_map.draft_node_records or [])
+    clear_anchor_overlay(node_records)
+    model_metadata = deepcopy(concept_map.draft_model_metadata or {})
+    model_metadata.pop("anchor", None)
+    graph_json = strict_graph_json_payload(concept_map.draft_graph_json, concept_map.draft_node_records)
+    from .anchors import base_graph_payload
+
+    graph_json = base_graph_payload(graph_json)
     version = ConceptMapVersion.objects.create(
         concept_map=concept_map,
         version_number=next_number,
         title=concept_map.draft_title or DEFAULT_TITLE,
         raw_input=concept_map.draft_raw_input,
         expand=concept_map.draft_expand,
-        model_metadata=concept_map.draft_model_metadata,
-        graph_json=concept_map.draft_graph_json,
+        model_metadata=model_metadata,
+        graph_json=graph_json,
     )
-    node_by_index = _create_version_nodes(version, concept_map.draft_node_records)
+    node_by_index = _create_version_nodes(version, node_records)
     _create_version_edges(version, concept_map.draft_edge_records, node_by_index)
 
     concept_map.latest_published_version = version
@@ -3153,7 +3172,7 @@ def fork_version(version: ConceptMapVersion, owner) -> ConceptMap:
             "normalized_label": node.normalized_label,
             "source_type": node.source_type,
             "embedding_vector": node.embedding_vector,
-            "projection_metadata": node.projection_metadata,
+            "projection_metadata": dict(node.projection_metadata or {}),
             "description": node.projection_metadata.get("description", ""),
             "relation_type": node.projection_metadata.get("relation_type", ""),
             "set_id": node.projection_metadata.get("set_id", ""),
@@ -3164,6 +3183,7 @@ def fork_version(version: ConceptMapVersion, owner) -> ConceptMap:
         }
         for index, node in enumerate(version_nodes)
     ]
+    clear_anchor_overlay(node_records)
     node_index_by_id = {node.id: index for index, node in enumerate(version_nodes)}
     edge_records = [
         {
@@ -3175,14 +3195,20 @@ def fork_version(version: ConceptMapVersion, owner) -> ConceptMap:
         for edge in version.edges.select_related("source", "target").all()
     ]
     title = f"{version.title} copy"
+    model_metadata = deepcopy(version.model_metadata or {})
+    model_metadata.pop("anchor", None)
+    graph_json = strict_graph_json_payload(version.graph_json, node_records)
+    from .anchors import base_graph_payload
+
+    graph_json = base_graph_payload(graph_json)
     return ConceptMap.objects.create(
         owner=owner,
         forked_from_version=version,
         draft_title=title[:180],
         draft_raw_input=version.raw_input,
         draft_expand=version.expand,
-        draft_model_metadata=version.model_metadata,
-        draft_graph_json=strict_graph_json_payload(version.graph_json, node_records),
+        draft_model_metadata=model_metadata,
+        draft_graph_json=graph_json,
         draft_node_records=node_records,
         draft_edge_records=edge_records,
         draft_updated_at=timezone.now(),
@@ -3204,6 +3230,11 @@ def latest_published_versions(limit: int = 20):
 def version_payload(version: ConceptMapVersion, request_user=None) -> dict[str, Any]:
     concept_map = version.concept_map
     is_owner = bool(request_user and request_user.is_authenticated and concept_map.owner_id == request_user.id)
+    graph = graph_json_for_version(version)
+    from .anchors import anchor_collection_payload
+
+    anchor_collection = anchor_collection_payload(concept_map, request_user)
+    active_anchor = graph.get("meta", {}).get("anchor") or {}
     return {
         "public_id": str(concept_map.public_id),
         "version": version.version_number,
@@ -3213,25 +3244,37 @@ def version_payload(version: ConceptMapVersion, request_user=None) -> dict[str, 
         "is_owner": is_owner,
         "is_latest": concept_map.latest_published_version_id == version.id,
         "forked_from": _fork_payload(concept_map.forked_from_version),
-        "graph": graph_json_for_version(version),
-        "meta": version.model_metadata,
+        "graph": graph,
+        "meta": graph.get("meta", {}),
+        "anchors": anchor_collection["anchors"],
+        "active_anchor_id": active_anchor.get("id"),
+        "anchor_limit": anchor_collection["limit"],
     }
 
 
 def draft_payload(concept_map: ConceptMap, request_user=None) -> dict[str, Any]:
     is_owner = bool(request_user and request_user.is_authenticated and concept_map.owner_id == request_user.id)
+    graph = strict_graph_json_payload(
+        concept_map.draft_graph_json,
+        concept_map.draft_node_records,
+        include_descriptions=is_owner,
+    )
+    from .anchors import anchor_collection_payload, graph_with_default_anchor
+
+    graph, _active_anchor = graph_with_default_anchor(graph, concept_map)
+    anchor_collection = anchor_collection_payload(concept_map, request_user)
+    active_anchor = graph.get("meta", {}).get("anchor") or {}
     return {
         "public_id": str(concept_map.public_id),
         "title": concept_map.draft_title or DEFAULT_TITLE,
         "owner": _owner_payload(concept_map.owner),
         "is_owner": is_owner,
         "has_unpublished_changes": concept_map.has_unpublished_changes,
-        "graph": strict_graph_json_payload(
-            concept_map.draft_graph_json,
-            concept_map.draft_node_records,
-            include_descriptions=is_owner,
-        ),
-        "meta": concept_map.draft_model_metadata,
+        "graph": graph,
+        "meta": graph.get("meta", {}),
+        "anchors": anchor_collection["anchors"],
+        "active_anchor_id": active_anchor.get("id"),
+        "anchor_limit": anchor_collection["limit"],
     }
 
 

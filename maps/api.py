@@ -14,6 +14,20 @@ from .entitlements import (
     reserve_map_creation,
 )
 from .jobs import enqueue_map_generation_job
+from .anchors import (
+    AnchorConflictError,
+    AnchorLimitError,
+    AnchorPermissionError,
+    accessible_anchor_or_error,
+    accessible_anchors,
+    anchor_collection_payload,
+    anchor_payload,
+    create_anchor,
+    delete_anchor,
+    evaluation_payload,
+    resolve_evaluation,
+    set_default_anchor,
+)
 from .models import ConceptMap, ConceptMapVersion, MapGenerationJob
 from .services import (
     DEFAULT_RELATIONSHIP_MODE,
@@ -65,13 +79,23 @@ class DraftTitleIn(Schema):
 
 class MapGenerationIn(Schema):
     seed: str = ""
-    anchor: str = ""
+    anchor: str | None = None
 
 
 class DraftGenerationIn(Schema):
     items: str = ""
-    anchor: str = ""
+    anchor: str | None = None
     expand: bool = False
+
+
+class AnchorCreateIn(Schema):
+    label: str
+    target: str = "version"
+    version: int | None = None
+
+
+class AnchorUpdateIn(Schema):
+    is_default: bool
 
 
 api = NinjaAPI(title="Unconscious Network Atlas API")
@@ -98,6 +122,14 @@ def _handle_generation_error(exc):
     if isinstance(exc, GraphInputError):
         raise HttpError(400, str(exc))
     raise exc
+
+
+def _handle_anchor_error(exc):
+    if isinstance(exc, AnchorPermissionError):
+        raise HttpError(403, str(exc))
+    if isinstance(exc, (AnchorConflictError, AnchorLimitError)):
+        raise HttpError(409, str(exc))
+    _handle_generation_error(exc)
 
 
 def _pro_required_response(request, exc):
@@ -162,7 +194,10 @@ def start_map_generation(request, payload: MapGenerationIn):
         job = MapGenerationJob.objects.create(
             owner=request.user,
             operation=MapGenerationJob.OPERATION_CREATE,
-            input_payload={"seed": payload.seed, "anchor": payload.anchor},
+            input_payload={
+                "seed": payload.seed,
+                **({"anchor": payload.anchor} if payload.anchor is not None else {}),
+            },
         )
         attach_reservation_to_job(reservation, job)
         enqueue_map_generation_job(job.id)
@@ -193,8 +228,8 @@ def start_draft_generation(request, public_id: UUID, payload: DraftGenerationIn)
         operation=MapGenerationJob.OPERATION_UPDATE,
         input_payload={
             "items": payload.items,
-            "anchor": payload.anchor,
             "expand": payload.expand,
+            **({"anchor": payload.anchor} if payload.anchor is not None else {}),
         },
     )
     enqueue_map_generation_job(job.id)
@@ -339,16 +374,102 @@ def list_maps(request, limit: int = 20):
     ]
 
 
-@api.get("/maps/{public_id}/")
-def get_map(request, public_id: UUID):
+def _visible_map_or_404(request, public_id: UUID) -> ConceptMap:
     concept_map = get_object_or_404(
         ConceptMap.objects.select_related("owner", "latest_published_version"),
         public_id=public_id,
     )
-    if not concept_map.latest_published_version_id and (
-        not request.user.is_authenticated or concept_map.owner_id != request.user.id
-    ):
+    is_owner = request.user.is_authenticated and concept_map.owner_id == request.user.id
+    if not concept_map.latest_published_version_id and not is_owner:
         raise HttpError(404, "Map not found.")
+    return concept_map
+
+
+@api.get("/maps/{public_id}/anchors/")
+def list_anchors(request, public_id: UUID):
+    concept_map = _visible_map_or_404(request, public_id)
+    return anchor_collection_payload(concept_map, request.user)
+
+
+@api.post("/maps/{public_id}/anchors/")
+def add_anchor(request, public_id: UUID, payload: AnchorCreateIn):
+    _require_auth(request)
+    concept_map = _visible_map_or_404(request, public_id)
+    try:
+        anchor, evaluation = create_anchor(
+            concept_map,
+            request.user,
+            label=payload.label,
+            target=payload.target,
+            version_number=payload.version,
+        )
+    except (AnchorConflictError, AnchorLimitError, AnchorPermissionError, GraphInputError, OpenAISetupError) as exc:
+        _handle_anchor_error(exc)
+    return {
+        "anchor": anchor_payload(anchor, request.user),
+        "overlay": evaluation_payload(anchor, evaluation, request.user),
+        **anchor_collection_payload(concept_map, request.user),
+    }
+
+
+@api.get("/maps/{public_id}/anchors/{anchor_id}/overlay/")
+def get_anchor_overlay(
+    request,
+    public_id: UUID,
+    anchor_id: UUID,
+    target: str = "version",
+    version: int | None = None,
+):
+    concept_map = _visible_map_or_404(request, public_id)
+    try:
+        anchor = accessible_anchor_or_error(concept_map, anchor_id, request.user)
+        evaluation = resolve_evaluation(
+            anchor,
+            target=target,
+            version_number=version,
+            user=request.user,
+        )
+    except AnchorPermissionError as exc:
+        raise HttpError(404, str(exc))
+    except (GraphInputError, OpenAISetupError) as exc:
+        _handle_anchor_error(exc)
+    return evaluation_payload(anchor, evaluation, request.user)
+
+
+@api.patch("/maps/{public_id}/anchors/{anchor_id}/")
+def update_anchor(request, public_id: UUID, anchor_id: UUID, payload: AnchorUpdateIn):
+    _require_auth(request)
+    concept_map = _visible_map_or_404(request, public_id)
+    try:
+        anchor = accessible_anchor_or_error(concept_map, anchor_id, request.user)
+        anchor = set_default_anchor(anchor, request.user, payload.is_default)
+    except AnchorPermissionError as exc:
+        if not accessible_anchors(concept_map, request.user).filter(pk=anchor_id).exists():
+            raise HttpError(404, "Anchor not found.")
+        _handle_anchor_error(exc)
+    return {
+        "anchor": anchor_payload(anchor, request.user),
+        **anchor_collection_payload(concept_map, request.user),
+    }
+
+
+@api.delete("/maps/{public_id}/anchors/{anchor_id}/")
+def remove_anchor(request, public_id: UUID, anchor_id: UUID):
+    _require_auth(request)
+    concept_map = _visible_map_or_404(request, public_id)
+    try:
+        anchor = accessible_anchor_or_error(concept_map, anchor_id, request.user)
+        delete_anchor(anchor, request.user)
+    except AnchorPermissionError as exc:
+        if not accessible_anchors(concept_map, request.user).filter(pk=anchor_id).exists():
+            raise HttpError(404, "Anchor not found.")
+        _handle_anchor_error(exc)
+    return anchor_collection_payload(concept_map, request.user)
+
+
+@api.get("/maps/{public_id}/")
+def get_map(request, public_id: UUID):
+    concept_map = _visible_map_or_404(request, public_id)
     return map_payload(concept_map, request.user)
 
 

@@ -7,6 +7,8 @@ from .models import (
     ConceptNode,
     MapGenerationJob,
     MapCreationReservation,
+    MapAnchor,
+    MapAnchorEvaluation,
 )
 
 
@@ -54,6 +56,33 @@ class ConceptNodeAdmin(admin.ModelAdmin):
 class ConceptEdgeAdmin(admin.ModelAdmin):
     list_display = ("version", "source", "target", "similarity", "weight")
     list_filter = ("version",)
+
+
+@admin.register(MapAnchor)
+class MapAnchorAdmin(admin.ModelAdmin):
+    list_display = ("label", "concept_map", "creator", "visibility", "is_default", "created_at")
+    list_filter = ("visibility", "is_default", "created_at")
+    search_fields = ("label", "normalized_label", "concept_map__public_id", "creator__username")
+    readonly_fields = ("id", "created_at", "updated_at")
+
+
+@admin.register(MapAnchorEvaluation)
+class MapAnchorEvaluationAdmin(admin.ModelAdmin):
+    list_display = ("anchor", "artifact_key", "provider", "model", "updated_at")
+    search_fields = ("anchor__label", "artifact_key", "model")
+    readonly_fields = (
+        "anchor",
+        "version",
+        "artifact_key",
+        "draft_revision",
+        "provider",
+        "model",
+        "dimensions",
+        "node_overlay",
+        "metadata",
+        "created_at",
+        "updated_at",
+    )
 
 
 @admin.register(MapGenerationJob)

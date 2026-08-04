@@ -65,7 +65,7 @@ rationale. It cannot change membership. Labels made only from member names,
 `+N` summaries, generic group names, duplicates within a variant, or incomplete
 `(cluster_count, cluster_id)` coverage are rejected; the whole batch is retried
 once and then fails visibly. The detail toolbar switches variants locally while
-keeping coordinates, distances, edges, anchor values, and zoom unchanged. The
+keeping coordinates, distances, edges, the selected anchor overlay, and zoom unchanged. The
 same active explanatory labels appear in the region, legend, popover, and owner
 item list. The renderer accepts only the
 `set_centered_angular_mds_v1` contract. Missing D3, invalid coordinates,
@@ -76,17 +76,33 @@ than translating them at read time.
 
 ## Anchor lens
 
-An optional anchor is embedded with the same provider/model as the map and
-compared with every stored node embedding using raw cosine similarity. The
-service preserves the user's exact anchor label; the model may add only a
-private helper description. Within-map min-max scores drive a farther-to-closer
-color scale, while raw similarity and deterministic rank remain inspectable.
+Anchors are independent, map-scoped lens records rather than graph metadata.
+The map owner creates public lenses and may mark one as the public default;
+authenticated viewers create private lenses visible only to themselves. A user
+may keep up to 20 case-insensitively unique lenses on a map. Guests may switch
+between public lenses, while adding one requires authentication.
+
+An anchor is contextualized once against the map and stores that private helper
+text. On first use for an artifact, it is embedded with that draft revision's
+or published version's provider/model and compared with every stored node
+embedding using raw cosine similarity. The node similarity, min-max score, and
+deterministic rank overlay is cached by anchor plus immutable version or
+`draft_updated_at` revision. A changed draft therefore receives a fresh cache;
+versions that use different embedding models independently re-embed the same
+stored contextual text.
 
 The anchor is an overlay, not an MDS member. It cannot change node coordinates,
 pair distances, cluster membership, or cluster labels. The graph therefore
 keeps every node at the same base radius and shows anchor name, color scale, and
 closest ranks in a persistent bar. This avoids presenting anchor closeness as
 node importance or centrality.
+
+Map Detail begins with the owner's default lens, or with `No anchor` when no
+default exists. Switching and personal selection are session-local: they are
+not stored and do not appear in the URL. Landing cards, public graph payloads,
+and social images use only the owner's default. If evaluation fails, the
+existing graph/lens remains visible and the UI offers a retryable error instead
+of changing geometry.
 
 ## Embedding provider and dimensions
 

@@ -61,7 +61,7 @@ def run_map_generation_job(job_id: UUID) -> None:
             concept_map = create_map_draft_from_seed(
                 job.owner,
                 seed=str(job.input_payload.get("seed") or ""),
-                anchor=str(job.input_payload.get("anchor") or ""),
+                anchor=job.input_payload.get("anchor"),
                 progress_callback=progress_callback,
             )
         elif job.operation == MapGenerationJob.OPERATION_UPDATE and job.concept_map_id:
@@ -72,7 +72,7 @@ def run_map_generation_job(job_id: UUID) -> None:
                     job.concept_map.draft_model_metadata.get("relationship_mode")
                 ),
                 expand_with_ai=bool(job.input_payload.get("expand")),
-                anchor=str(job.input_payload.get("anchor") or ""),
+                anchor=job.input_payload.get("anchor") if "anchor" in job.input_payload else None,
                 progress_callback=progress_callback,
             )
         else:

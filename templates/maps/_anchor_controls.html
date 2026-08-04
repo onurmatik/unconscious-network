@@ -1,0 +1,103 @@
+{{ map_anchors|json_script:"detail-anchor-data" }}
+<div
+  class="border-b border-ink/10 bg-white px-4 py-2.5"
+  data-anchor-manager
+  data-public-id="{{ concept_map.public_id }}"
+  data-target="{{ anchor_target }}"
+  data-version="{{ anchor_version|default:'' }}"
+  data-active-anchor-id="{{ active_anchor_id }}"
+>
+  <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+    <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+      <label class="shrink-0 text-[10px] font-bold uppercase tracking-[0.16em] text-coral" for="detail-anchor-select">Anchor lens</label>
+      <select id="detail-anchor-select" class="min-w-0 max-w-full rounded border border-ink/15 bg-white px-3 py-1.5 text-xs font-medium text-ink outline-none focus:border-moss sm:min-w-56" data-anchor-select>
+        <option value="" {% if not active_anchor_id %}selected{% endif %}>No anchor</option>
+        <optgroup label="Map anchors">
+          {% for anchor in map_anchors %}
+            {% if anchor.scope == "map" %}
+              <option value="{{ anchor.id }}" {% if anchor.id == active_anchor_id %}selected{% endif %}>{{ anchor.label }}{% if anchor.is_default %} — default{% endif %}</option>
+            {% endif %}
+          {% endfor %}
+        </optgroup>
+        {% if request.user.is_authenticated and not is_owner %}
+          <optgroup label="My anchors">
+            {% for anchor in map_anchors %}
+              {% if anchor.scope == "mine" %}
+                <option value="{{ anchor.id }}" {% if anchor.id == active_anchor_id %}selected{% endif %}>{{ anchor.label }}</option>
+              {% endif %}
+            {% endfor %}
+          </optgroup>
+        {% endif %}
+      </select>
+      <span class="text-xs text-ink/50" data-anchor-status role="status" aria-live="polite"></span>
+    </div>
+    <div class="flex shrink-0 flex-wrap items-center gap-2">
+      <button class="hidden h-8 items-center gap-1.5 rounded border border-ink/15 bg-white px-2.5 text-xs font-medium text-ink/65 hover:border-gold/50 hover:text-amber-700" type="button" data-set-default-anchor>
+        <i data-lucide="star"></i>
+        <span>Set default</span>
+      </button>
+      <button class="hidden h-8 items-center gap-1.5 rounded border border-ink/15 bg-white px-2.5 text-xs font-medium text-ink/65 hover:border-coral/50 hover:text-coral" type="button" data-delete-anchor>
+        <i data-lucide="trash-2"></i>
+        <span>Delete</span>
+      </button>
+      {% if can_add_anchor %}
+        <button class="inline-flex h-8 items-center gap-1.5 rounded bg-ink px-3 text-xs font-medium text-white hover:bg-ink/90" type="button" data-open-anchor-modal>
+          <i data-lucide="plus"></i>
+          Add anchor
+        </button>
+      {% else %}
+        <a class="inline-flex h-8 items-center gap-1.5 rounded border border-ink/15 bg-white px-3 text-xs font-medium text-ink/70 hover:border-ink/35" href="{% url 'login' %}?next={{ request.path|urlencode }}">
+          <i data-lucide="log-in"></i>
+          Log in to add
+        </a>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+{% if can_add_anchor %}
+  <div class="fixed inset-0 z-[70] hidden" data-anchor-modal aria-hidden="true">
+    <button class="absolute inset-0 h-full w-full cursor-default bg-ink/40 backdrop-blur-sm" type="button" data-close-anchor-modal aria-label="Close anchor manager"></button>
+    <div class="relative flex min-h-full items-end justify-center p-4 sm:items-center">
+      <section class="w-full max-w-lg rounded border border-ink/10 bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="anchor-modal-title" aria-describedby="anchor-modal-description" tabindex="-1">
+        <div class="flex items-start justify-between gap-4 border-b border-ink/10 px-5 py-4">
+          <div>
+            <p class="text-sm font-medium uppercase tracking-[0.18em] text-coral">Map lens</p>
+            <h3 id="anchor-modal-title" class="mt-1 text-2xl font-semibold">Add anchor</h3>
+            <p id="anchor-modal-description" class="mt-1 text-xs text-ink/50">Create a lens without changing the map geometry. You can save up to {{ anchor_limit }} anchors on this map.</p>
+          </div>
+          <button class="grid h-9 w-9 shrink-0 place-items-center rounded border border-ink/10 bg-white text-ink/55 hover:border-ink/30 hover:text-ink" type="button" data-close-anchor-modal aria-label="Close anchor manager">
+            <i data-lucide="x"></i>
+          </button>
+        </div>
+        <form class="space-y-4 px-5 py-5" data-anchor-form>
+          <div>
+            <label class="mb-2 block text-sm font-medium" for="anchor-label">Anchor concept</label>
+            <input id="anchor-label" name="label" maxlength="180" autocomplete="off" required class="w-full rounded border border-ink/15 bg-white px-3 py-2.5 text-sm outline-none focus:border-moss" placeholder="freedom" data-anchor-input>
+          </div>
+          {% if draft_anchor_suggestions %}
+            <div>
+              <p class="mb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-ink/40">Suggested lenses</p>
+            <div class="flex flex-wrap gap-2" data-anchor-suggestions>
+                {% for suggestion in draft_anchor_suggestions %}
+                  <button class="inline-flex max-w-full items-center gap-1.5 rounded-full border border-ink/10 bg-paper px-3 py-1.5 text-xs font-medium text-ink/65 hover:border-coral/35 hover:text-coral" type="button" data-anchor-suggestion="{{ suggestion.label }}" title="{{ suggestion.rationale|default:suggestion.label }}">
+                    <i data-lucide="sparkle" class="h-3.5 w-3.5"></i>
+                    <span class="truncate">{{ suggestion.label }}</span>
+                  </button>
+                {% endfor %}
+              </div>
+            </div>
+          {% endif %}
+          <p class="hidden rounded border px-3 py-2 text-sm" data-anchor-form-status role="status" aria-live="polite"></p>
+          <div class="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <button class="inline-flex items-center justify-center rounded border border-ink/15 bg-white px-4 py-2 text-sm font-medium hover:border-ink/35" type="button" data-close-anchor-modal>Cancel</button>
+            <button class="inline-flex items-center justify-center gap-2 rounded bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-ink/90 disabled:cursor-not-allowed disabled:opacity-50" type="submit">
+              <i data-lucide="anchor"></i>
+              Create lens
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  </div>
+{% endif %}
