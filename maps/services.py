@@ -11,17 +11,16 @@ from django.db.models import F
 from django.utils import timezone
 
 from .geometry import (
-    MAX_CLUSTER_COUNT,
     GeometryInputError,
     SemanticGeometryResult,
     build_semantic_geometry,
+    build_semantic_geometry_variants,
 )
 from .models import (
     ConceptEdge,
     ConceptMap,
     ConceptMapVersion,
     ConceptNode,
-    MapGenerationJob,
 )
 
 
@@ -38,7 +37,7 @@ SEMANTIC_MDS_LAYOUT = "set_centered_angular_mds_v1"
 EMBEDDING_INPUT_VERSION = "label_description_v1"
 DESCRIPTION_CONTEXT_VERSION = "semantic_neighborhood_single_sense_v2"
 CLUSTER_LABEL_VERSION = "ai_discriminative_cluster_labels_v1"
-MANUAL_CLUSTER_LABEL_VERSION = "manual_draft_editor_v1"
+CLUSTER_VARIANT_COUNTS = (2, 3, 4)
 DEFAULT_OPENAI_EMBEDDING_MODEL = "text-embedding-3-large"
 DEFAULT_OPENAI_EMBEDDING_DIMENSIONS = 1024
 DEFAULT_COHERE_EMBEDDING_MODEL = "embed-multilingual-v3.0"
@@ -118,14 +117,6 @@ class GraphInputError(ValueError):
 
 
 class OpenAISetupError(RuntimeError):
-    pass
-
-
-class ClusterNamingError(RuntimeError):
-    pass
-
-
-class DraftConflictError(RuntimeError):
     pass
 
 
@@ -1086,6 +1077,32 @@ def semantic_geometry_for_embeddings(
         raise GraphInputError(str(exc)) from exc
 
 
+def available_cluster_variant_counts(item_count: int) -> tuple[int, ...]:
+    return tuple(count for count in CLUSTER_VARIANT_COUNTS if count <= item_count)
+
+
+def default_cluster_variant_count(item_count: int) -> int:
+    counts = available_cluster_variant_counts(item_count)
+    if not counts:
+        raise GraphInputError("A map needs at least two items for cluster variants.")
+    return min(3, counts[-1])
+
+
+def semantic_geometry_variants_for_embeddings(
+    embeddings: list[list[float]],
+    labels: list[str],
+) -> dict[int, SemanticGeometryResult]:
+    try:
+        return build_semantic_geometry_variants(
+            embeddings,
+            labels,
+            ids=[str(index) for index in range(len(embeddings))],
+            cluster_counts=available_cluster_variant_counts(len(embeddings)),
+        )
+    except GeometryInputError as exc:
+        raise GraphInputError(str(exc)) from exc
+
+
 def _geometry_distance_records(geometry: SemanticGeometryResult) -> list[dict[str, Any]]:
     return [
         {
@@ -1133,6 +1150,34 @@ def _geometry_cluster_metadata(
             )
         clusters.append(payload)
     return clusters
+
+
+def _geometry_cluster_variant_metadata(
+    geometries: dict[int, SemanticGeometryResult],
+    interpretations: dict[tuple[int, int], ClusterInterpretation],
+) -> list[dict[str, Any]]:
+    variants = []
+    for cluster_count, geometry in sorted(geometries.items()):
+        cluster_diagnostics = {
+            key: deepcopy(value)
+            for key, value in geometry.metadata.items()
+            if key.startswith("cluster_") or key == "requested_cluster_count"
+        }
+        variant_interpretations = {
+            cluster_id: interpretation
+            for (count, cluster_id), interpretation in interpretations.items()
+            if count == cluster_count
+        }
+        variants.append(
+            {
+                **cluster_diagnostics,
+                "clusters": _geometry_cluster_metadata(
+                    geometry,
+                    variant_interpretations,
+                ),
+            }
+        )
+    return variants
 
 
 def _cluster_metadata_after_local_item_change(
@@ -1303,6 +1348,175 @@ def interpret_semantic_clusters(
     raise GraphInputError(
         "AI cluster labeling did not return a complete set of explanatory labels. Regenerate the map to try again."
     )
+
+
+def interpret_semantic_cluster_variants(
+    geometries: dict[int, SemanticGeometryResult],
+    terms: list[ConceptTerm],
+    *,
+    title: str = "",
+    raw_input: str = "",
+    client: Any,
+) -> dict[tuple[int, int], ClusterInterpretation]:
+    if not hasattr(client, "responses"):
+        raise GraphInputError("AI cluster labeling requires a Responses API client.")
+
+    terms_by_id = {str(index): term for index, term in enumerate(terms)}
+    request_clusters = []
+    for cluster_count, geometry in sorted(geometries.items()):
+        for summary in geometry.clusters:
+            request_clusters.append(
+                {
+                    "cluster_count": cluster_count,
+                    "cluster_id": summary.id,
+                    "members": [
+                        {
+                            "label": terms_by_id[str(member_id)].label,
+                            "description": terms_by_id[str(member_id)].description,
+                        }
+                        for member_id in summary.member_ids
+                    ],
+                }
+            )
+
+    validation_feedback: list[str] = []
+    for _attempt in range(2):
+        try:
+            response = client.responses.create(
+                model=getattr(settings, "OPENAI_EXPANSION_MODEL", "gpt-5-mini"),
+                instructions=(
+                    "Name already-computed semantic cluster variants for a reader. Do not change memberships or "
+                    "invent new clusters. Each result is identified by cluster_count and cluster_id; return every "
+                    "supplied pair exactly once. Within each cluster_count variant, write concise, distinct labels "
+                    "that state the shared semantic property applying positively to every member and distinguish "
+                    "that cluster from the other clusters in the same variant. Never describe members as mixed, "
+                    "contrasting, divergent, assorted, outliers, or exceptions. Prefer a supported shared role, "
+                    "political tendency, geography, period, domain, function, or relationship. Use a short thematic "
+                    "phrase, normally two to six words; use a plural or collective phrase for multi-member clusters. "
+                    "Never build a label from member names, append a member count, or use generic labels such as "
+                    "Cluster, Group, Other, or Miscellaneous. For a singleton, use its defining trait from the "
+                    "supplied private description. Add one short rationale grounded only in supplied labels and "
+                    "descriptions. Use the map's language when clear; otherwise use concise English. Labels may "
+                    "repeat across different cluster_count variants when they describe the same stable theme."
+                ),
+                input=json.dumps(
+                    {
+                        "title": title,
+                        "raw_input": raw_input,
+                        "clusters": request_clusters,
+                        "retry_feedback": validation_feedback,
+                    },
+                    ensure_ascii=False,
+                ),
+                max_output_tokens=max(900, len(request_clusters) * 220),
+                reasoning={"effort": "low"},
+                store=False,
+                text={
+                    "verbosity": "low",
+                    "format": {
+                        "type": "json_schema",
+                        "name": "semantic_cluster_variant_labels",
+                        "strict": True,
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["clusters"],
+                            "properties": {
+                                "clusters": {
+                                    "type": "array",
+                                    "minItems": len(request_clusters),
+                                    "maxItems": len(request_clusters),
+                                    "items": {
+                                        "type": "object",
+                                        "additionalProperties": False,
+                                        "required": [
+                                            "cluster_count",
+                                            "cluster_id",
+                                            "label",
+                                            "rationale",
+                                        ],
+                                        "properties": {
+                                            "cluster_count": {"type": "integer"},
+                                            "cluster_id": {"type": "integer"},
+                                            "label": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 60,
+                                            },
+                                            "rationale": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 240,
+                                            },
+                                        },
+                                    },
+                                }
+                            },
+                        },
+                    },
+                },
+            )
+            payload = _load_expansion_json(getattr(response, "output_text", "") or "")
+        except Exception:
+            payload = None
+
+        values = payload.get("clusters") if isinstance(payload, dict) else None
+        interpretations, validation_feedback = _clean_cluster_variant_interpretations(
+            values,
+            geometries,
+        )
+        if not validation_feedback:
+            return interpretations
+
+    raise GraphInputError(
+        "AI cluster labeling did not return a complete set of explanatory labels. Regenerate the map to try again."
+    )
+
+
+def _clean_cluster_variant_interpretations(
+    values: Any,
+    geometries: dict[int, SemanticGeometryResult],
+) -> tuple[dict[tuple[int, int], ClusterInterpretation], list[str]]:
+    if not isinstance(values, list):
+        return {}, ["Return a clusters array."]
+
+    expected_counts = set(geometries)
+    values_by_count: dict[int, list[Any]] = {count: [] for count in expected_counts}
+    errors: list[str] = []
+    for value in values:
+        if not isinstance(value, dict):
+            errors.append("Every cluster result must be an object.")
+            continue
+        cluster_count = value.get("cluster_count")
+        if (
+            not isinstance(cluster_count, int)
+            or isinstance(cluster_count, bool)
+            or cluster_count not in expected_counts
+        ):
+            errors.append("Every cluster_count must match a supplied variant.")
+            continue
+        values_by_count[cluster_count].append(value)
+
+    interpretations: dict[tuple[int, int], ClusterInterpretation] = {}
+    for cluster_count, geometry in sorted(geometries.items()):
+        cleaned, variant_errors = _clean_cluster_interpretations(
+            values_by_count[cluster_count],
+            geometry,
+        )
+        interpretations.update(
+            {
+                (cluster_count, cluster_id): interpretation
+                for cluster_id, interpretation in cleaned.items()
+            }
+        )
+        errors.extend(
+            f"Variant {cluster_count}: {error}"
+            for error in variant_errors
+        )
+    expected_total = sum(len(geometry.clusters) for geometry in geometries.values())
+    if len(values) != expected_total:
+        errors.append(f"Return exactly {expected_total} cluster results across all variants.")
+    return interpretations, errors
 
 
 def _clean_cluster_interpretations(
@@ -1476,19 +1690,30 @@ def generate_graph_payload_from_terms(
     )
     if len(embeddings) != len(terms):
         raise GraphInputError("Embedding response did not match the concept count.")
-    _report_progress(progress_callback, 52, "Calculating semantic geometry...")
-    geometry = semantic_geometry_for_embeddings(
+    _report_progress(progress_callback, 52, "Calculating semantic geometry and cluster variants...")
+    geometry_variants = semantic_geometry_variants_for_embeddings(
         embeddings,
         [term.label for term in terms],
     )
-    _report_progress(progress_callback, 60, "Interpreting semantic clusters with AI...")
-    cluster_interpretations = interpret_semantic_clusters(
-        geometry,
+    default_cluster_count = default_cluster_variant_count(len(terms))
+    geometry = geometry_variants[default_cluster_count]
+    _report_progress(progress_callback, 60, "Interpreting semantic cluster variants with AI...")
+    cluster_interpretations = interpret_semantic_cluster_variants(
+        geometry_variants,
         terms,
         title=title,
         raw_input=raw_input,
         client=openai_client,
     )
+    cluster_variants = _geometry_cluster_variant_metadata(
+        geometry_variants,
+        cluster_interpretations,
+    )
+    default_cluster_interpretations = {
+        cluster_id: interpretation
+        for (cluster_count, cluster_id), interpretation in cluster_interpretations.items()
+        if cluster_count == default_cluster_count
+    }
     _report_progress(progress_callback, 72, "Building map relationships...")
 
     edge_records = build_edge_records(
@@ -1553,7 +1778,12 @@ def generate_graph_payload_from_terms(
         "final_count": len(terms),
         "described_count": len([term for term in terms if term.description]),
         **geometry.metadata,
-        "clusters": _geometry_cluster_metadata(geometry, cluster_interpretations),
+        "clusters": _geometry_cluster_metadata(
+            geometry,
+            default_cluster_interpretations,
+        ),
+        "default_cluster_count": default_cluster_count,
+        "cluster_variants": cluster_variants,
         "cluster_label_version": CLUSTER_LABEL_VERSION,
         "input_mode": normalize_input_mode(input_mode),
         "expansion_mode": EXPANSION_MODE_CONTEXTUAL_HYBRID,
@@ -2150,6 +2380,82 @@ def strict_graph_json_payload(
     if any(node["cluster"] not in cluster_ids for node in payload["nodes"]):
         raise GraphInputError("Semantic graph node clusters do not match meta.clusters.")
 
+    variants = payload["meta"].get("cluster_variants")
+    if variants is not None:
+        if not isinstance(variants, list) or not variants:
+            raise GraphInputError("Semantic graph cluster_variants must be a non-empty list.")
+        expected_counts = set(available_cluster_variant_counts(len(payload["nodes"])))
+        default_cluster_count = payload["meta"].get("default_cluster_count")
+        if (
+            not isinstance(default_cluster_count, int)
+            or isinstance(default_cluster_count, bool)
+            or default_cluster_count != default_cluster_variant_count(len(payload["nodes"]))
+        ):
+            raise GraphInputError("Semantic graph default_cluster_count is invalid.")
+
+        variants_by_count: dict[int, dict[str, Any]] = {}
+        assignments_by_count: dict[int, dict[str, int]] = {}
+        for variant in variants:
+            if not isinstance(variant, dict):
+                raise GraphInputError("Every cluster variant must be an object.")
+            variant_count = variant.get("cluster_count")
+            variant_clusters = variant.get("clusters")
+            if (
+                not isinstance(variant_count, int)
+                or isinstance(variant_count, bool)
+                or variant_count in variants_by_count
+                or variant_count not in expected_counts
+                or not isinstance(variant_clusters, list)
+                or len(variant_clusters) != variant_count
+                or variant.get("requested_cluster_count") != variant_count
+                or variant.get("cluster_method") != "average_linkage_fixed_count_v1"
+                or variant.get("cluster_selection_mode") != "fixed_count"
+                or not _is_finite_number(variant.get("cluster_silhouette"))
+            ):
+                raise GraphInputError("Semantic graph cluster variant metadata is invalid.")
+
+            variant_cluster_ids: set[int] = set()
+            node_assignments: dict[str, int] = {}
+            for cluster in variant_clusters:
+                if not isinstance(cluster, dict):
+                    raise GraphInputError("Every cluster variant record must be an object.")
+                cluster_id = cluster.get("id")
+                member_ids = cluster.get("member_ids")
+                if (
+                    not isinstance(cluster_id, int)
+                    or isinstance(cluster_id, bool)
+                    or cluster_id in variant_cluster_ids
+                    or not isinstance(cluster.get("label"), str)
+                    or not cluster["label"].strip()
+                    or not isinstance(member_ids, list)
+                    or not member_ids
+                    or any(not isinstance(member_id, str) for member_id in member_ids)
+                    or len(member_ids) != len(set(member_ids))
+                    or cluster.get("size") != len(member_ids)
+                ):
+                    raise GraphInputError("Semantic graph cluster variant records are invalid.")
+                if any(member_id in node_assignments for member_id in member_ids):
+                    raise GraphInputError("Cluster variant members must appear exactly once.")
+                variant_cluster_ids.add(cluster_id)
+                node_assignments.update({member_id: cluster_id for member_id in member_ids})
+            if set(node_assignments) != node_ids:
+                raise GraphInputError("Every cluster variant must cover every graph node exactly once.")
+            variants_by_count[variant_count] = variant
+            assignments_by_count[variant_count] = node_assignments
+
+        if set(variants_by_count) != expected_counts:
+            raise GraphInputError("Semantic graph cluster variants are incomplete.")
+        default_variant = variants_by_count[default_cluster_count]
+        if (
+            payload["meta"]["cluster_count"] != default_cluster_count
+            or payload["meta"]["clusters"] != default_variant["clusters"]
+            or any(
+                node["cluster"] != assignments_by_count[default_cluster_count][node["id"]]
+                for node in payload["nodes"]
+            )
+        ):
+            raise GraphInputError("Top-level cluster metadata must match the default variant.")
+
     anchor = payload["meta"].get("anchor")
     if anchor is not None:
         if not isinstance(anchor, dict) or not isinstance(anchor.get("label"), str) or not anchor["label"].strip():
@@ -2520,10 +2826,18 @@ def remove_map_draft_element(concept_map: ConceptMap, *, element_index: int) -> 
     embeddings = _embeddings_from_node_records(remaining_records)
     model_metadata = _draft_metadata_after_local_item_change(concept_map, remaining_records)
     previous_clusters = model_metadata.get("clusters")
-    geometry = semantic_geometry_for_embeddings(
+    previous_variants = {
+        variant.get("cluster_count"): variant
+        for variant in (model_metadata.get("cluster_variants") or [])
+        if isinstance(variant, dict)
+        and isinstance(variant.get("cluster_count"), int)
+    }
+    geometry_variants = semantic_geometry_variants_for_embeddings(
         embeddings,
         [str(record["label"]) for record in remaining_records],
     )
+    default_cluster_count = default_cluster_variant_count(len(remaining_records))
+    geometry = geometry_variants[default_cluster_count]
     remaining_edges = build_edge_records(
         embeddings,
         threshold=float(model_metadata["threshold"]),
@@ -2533,17 +2847,47 @@ def remove_map_draft_element(concept_map: ConceptMap, *, element_index: int) -> 
     distance_records = _geometry_distance_records(geometry)
     _apply_semantic_geometry_to_node_records(remaining_records, geometry)
     _refresh_node_degrees(remaining_records, remaining_edges)
-    model_metadata.update(geometry.metadata)
-    model_metadata.pop("requested_cluster_count", None)
-    cluster_metadata, cluster_labels_stale = _cluster_metadata_after_local_item_change(
-        geometry,
-        previous_clusters,
+    cluster_variants = []
+    default_clusters = []
+    default_labels_stale = False
+    for cluster_count, variant_geometry in sorted(geometry_variants.items()):
+        previous_variant = previous_variants.get(cluster_count) or {}
+        previous_variant_clusters = previous_variant.get("clusters")
+        if previous_variant_clusters is None and cluster_count == default_cluster_count:
+            previous_variant_clusters = previous_clusters
+        clusters, labels_stale = _cluster_metadata_after_local_item_change(
+            variant_geometry,
+            previous_variant_clusters,
+        )
+        variant_metadata = {
+            key: deepcopy(value)
+            for key, value in variant_geometry.metadata.items()
+            if key.startswith("cluster_") or key == "requested_cluster_count"
+        }
+        variant_metadata["clusters"] = clusters
+        if labels_stale:
+            variant_metadata["cluster_labels_stale"] = True
+        cluster_variants.append(variant_metadata)
+        if cluster_count == default_cluster_count:
+            default_clusters = clusters
+            default_labels_stale = labels_stale
+
+    cluster_metadata = {
+        key: deepcopy(value)
+        for key, value in geometry.metadata.items()
+        if key.startswith("cluster_") or key == "requested_cluster_count"
+    }
+    cluster_metadata.update(
+        {
+            "clusters": default_clusters,
+            "default_cluster_count": default_cluster_count,
+            "cluster_variants": cluster_variants,
+            "cluster_label_version": CLUSTER_LABEL_VERSION,
+        }
     )
-    model_metadata["clusters"] = cluster_metadata
-    if cluster_labels_stale:
-        model_metadata["cluster_labels_stale"] = True
-    else:
-        model_metadata.pop("cluster_labels_stale", None)
+    if default_labels_stale:
+        cluster_metadata["cluster_labels_stale"] = True
+    _replace_cluster_metadata(model_metadata, cluster_metadata)
     model_metadata["embedding_dimensions"] = len(embeddings[0])
     model_metadata["embedding_input_version"] = EMBEDDING_INPUT_VERSION
     if model_metadata.get("anchor"):
@@ -2575,305 +2919,6 @@ def remove_map_draft_element(concept_map: ConceptMap, *, element_index: int) -> 
         ]
     )
     return concept_map
-
-
-@transaction.atomic
-def update_map_draft_clusters(
-    concept_map: ConceptMap,
-    *,
-    clusters: list[dict[str, Any]],
-) -> ConceptMap:
-    if not clusters:
-        raise GraphInputError("A map needs at least one cluster.")
-
-    node_records = deepcopy(concept_map.draft_node_records or [])
-    graph_json = deepcopy(concept_map.draft_graph_json or {})
-    strict_graph_json_payload(graph_json, node_records)
-
-    node_ids = [str(record.get("index", index)) for index, record in enumerate(node_records)]
-    expected_node_ids = set(node_ids)
-    seen_cluster_ids: set[int] = set()
-    assigned_node_ids: set[str] = set()
-    cluster_by_node_id: dict[str, int] = {}
-    normalized_clusters: list[dict[str, Any]] = []
-    previous_clusters = {
-        cluster.get("id"): cluster
-        for cluster in (concept_map.draft_model_metadata.get("clusters") or [])
-        if isinstance(cluster, dict) and isinstance(cluster.get("id"), int)
-    }
-    labels_by_node_id = {
-        str(record.get("index", index)): str(record.get("label") or "")
-        for index, record in enumerate(node_records)
-    }
-
-    for cluster in clusters:
-        if not isinstance(cluster, dict):
-            raise GraphInputError("Every cluster must be an object.")
-        cluster_id = cluster.get("id")
-        if (
-            not isinstance(cluster_id, int)
-            or isinstance(cluster_id, bool)
-            or cluster_id < 0
-            or cluster_id in seen_cluster_ids
-        ):
-            raise GraphInputError("Every cluster must have a unique non-negative integer id.")
-        label = display_label(str(cluster.get("label") or ""))[:80]
-        if not label:
-            raise GraphInputError("Every cluster needs a name.")
-        member_ids = [str(member_id) for member_id in (cluster.get("member_ids") or [])]
-        if not member_ids:
-            raise GraphInputError(f'Cluster "{label}" needs at least one item.')
-        if len(member_ids) != len(set(member_ids)):
-            raise GraphInputError(f'Cluster "{label}" contains the same item more than once.')
-        unknown_ids = set(member_ids) - expected_node_ids
-        if unknown_ids:
-            raise GraphInputError("A cluster references an item that is not in this draft.")
-        duplicate_assignments = set(member_ids) & assigned_node_ids
-        if duplicate_assignments:
-            raise GraphInputError("Every item must belong to exactly one cluster.")
-
-        seen_cluster_ids.add(cluster_id)
-        assigned_node_ids.update(member_ids)
-        cluster_by_node_id.update({member_id: cluster_id for member_id in member_ids})
-        member_labels = [labels_by_node_id[member_id] for member_id in member_ids]
-        previous = previous_clusters.get(cluster_id) or {}
-        unchanged = (
-            str(previous.get("label") or "") == label
-            and [str(member_id) for member_id in (previous.get("member_ids") or [])] == member_ids
-        )
-        if unchanged:
-            cluster_payload = deepcopy(previous)
-        else:
-            representative_ids = member_ids[:3]
-            cluster_payload = {
-                "id": cluster_id,
-                "exemplar_id": member_ids[0],
-                "exemplar_label": member_labels[0],
-                "representative_ids": representative_ids,
-                "representative_labels": [labels_by_node_id[member_id] for member_id in representative_ids],
-                "member_ids": member_ids,
-                "member_labels": member_labels,
-                "size": len(member_ids),
-                "label": label,
-                "rationale": "",
-                "label_source": MANUAL_CLUSTER_LABEL_VERSION,
-            }
-        normalized_clusters.append(cluster_payload)
-
-    if assigned_node_ids != expected_node_ids:
-        raise GraphInputError("Every item must belong to exactly one cluster.")
-
-    for node_id, record in zip(node_ids, node_records, strict=True):
-        record["cluster"] = cluster_by_node_id[node_id]
-
-    graph_nodes = graph_json.get("nodes") or []
-    graph_nodes_by_id = {
-        str(node.get("id")): node
-        for node in graph_nodes
-        if isinstance(node, dict)
-    }
-    if set(graph_nodes_by_id) != expected_node_ids:
-        raise GraphInputError("Persisted graph nodes do not match their node records.")
-    for node_id, cluster_id in cluster_by_node_id.items():
-        graph_nodes_by_id[node_id]["cluster"] = cluster_id
-
-    normalized_clusters.sort(key=lambda cluster: cluster["id"])
-    model_metadata = deepcopy(concept_map.draft_model_metadata or {})
-    model_metadata.update(
-        {
-            "cluster_count": len(normalized_clusters),
-            "clusters": normalized_clusters,
-            "cluster_method": MANUAL_CLUSTER_LABEL_VERSION,
-            "cluster_label_version": MANUAL_CLUSTER_LABEL_VERSION,
-        }
-    )
-    graph_meta = graph_json.setdefault("meta", {})
-    for key in (
-        "cluster_labels_stale",
-        "cluster_min_silhouette",
-        "cluster_selection_mode",
-        "cluster_silhouette",
-        "requested_cluster_count",
-    ):
-        model_metadata.pop(key, None)
-        graph_meta.pop(key, None)
-    graph_meta.update(model_metadata)
-    strict_graph_json_payload(graph_json, node_records)
-
-    concept_map.draft_model_metadata = model_metadata
-    concept_map.draft_graph_json = graph_json
-    concept_map.draft_node_records = node_records
-    concept_map.draft_updated_at = timezone.now()
-    concept_map.save(
-        update_fields=[
-            "draft_model_metadata",
-            "draft_graph_json",
-            "draft_node_records",
-            "draft_updated_at",
-            "updated_at",
-        ]
-    )
-    return concept_map
-
-
-def recluster_map_draft(
-    concept_map: ConceptMap,
-    *,
-    cluster_count: int,
-    client: Any | None = None,
-) -> ConceptMap:
-    """Recompute only a draft's cluster memberships and AI-authored labels."""
-
-    starting_draft_updated_at = concept_map.draft_updated_at
-    active_job_statuses = (
-        MapGenerationJob.STATUS_QUEUED,
-        MapGenerationJob.STATUS_RUNNING,
-    )
-    if MapGenerationJob.objects.filter(
-        concept_map_id=concept_map.pk,
-        status__in=active_job_statuses,
-    ).exists():
-        raise DraftConflictError("This draft is already being regenerated.")
-
-    node_records = deepcopy(concept_map.draft_node_records or [])
-    graph_json = deepcopy(concept_map.draft_graph_json or {})
-    strict_graph_json_payload(graph_json, node_records)
-
-    maximum_cluster_count = min(MAX_CLUSTER_COUNT, len(node_records))
-    if (
-        not isinstance(cluster_count, int)
-        or isinstance(cluster_count, bool)
-        or cluster_count < 1
-        or cluster_count > maximum_cluster_count
-    ):
-        raise GraphInputError(
-            f"Cluster count must be between 1 and {maximum_cluster_count}."
-        )
-
-    embeddings = _embeddings_from_node_records(node_records)
-    terms = _terms_from_draft_node_records(node_records)
-    geometry = semantic_geometry_for_embeddings(
-        embeddings,
-        [term.label for term in terms],
-        cluster_count=cluster_count,
-    )
-    try:
-        cluster_interpretations = interpret_semantic_clusters(
-            geometry,
-            terms,
-            title=concept_map.draft_title,
-            raw_input=concept_map.draft_raw_input,
-            client=client or _openai_client(),
-        )
-    except GraphInputError as exc:
-        raise ClusterNamingError(
-            "Clusters could not be named right now. Please try again."
-        ) from exc
-
-    cluster_by_node_id = {
-        str(record.get("index", index)): point.cluster_id
-        for index, (record, point) in enumerate(
-            zip(node_records, geometry.points, strict=True)
-        )
-    }
-    for index, record in enumerate(node_records):
-        record["cluster"] = geometry.points[index].cluster_id
-
-    graph_nodes = graph_json.get("nodes") or []
-    graph_nodes_by_id = {
-        str(node.get("id")): node
-        for node in graph_nodes
-        if isinstance(node, dict)
-    }
-    if set(graph_nodes_by_id) != set(cluster_by_node_id):
-        raise GraphInputError("Persisted graph nodes do not match their node records.")
-    for node_id, resolved_cluster_id in cluster_by_node_id.items():
-        graph_nodes_by_id[node_id]["cluster"] = resolved_cluster_id
-
-    cluster_metadata = {
-        key: deepcopy(value)
-        for key, value in geometry.metadata.items()
-        if key.startswith("cluster_") or key == "requested_cluster_count"
-    }
-    cluster_metadata.update(
-        {
-            "clusters": _geometry_cluster_metadata(geometry, cluster_interpretations),
-            "cluster_label_version": CLUSTER_LABEL_VERSION,
-        }
-    )
-    model_metadata = deepcopy(concept_map.draft_model_metadata or {})
-    _replace_cluster_metadata(model_metadata, cluster_metadata)
-    graph_meta = graph_json.setdefault("meta", {})
-    if not isinstance(graph_meta, dict):
-        raise GraphInputError("Semantic graph metadata is invalid.")
-    _replace_cluster_metadata(graph_meta, cluster_metadata)
-    strict_graph_json_payload(graph_json, node_records)
-
-    saved_at = timezone.now()
-    with transaction.atomic():
-        if MapGenerationJob.objects.filter(
-            concept_map_id=concept_map.pk,
-            status__in=active_job_statuses,
-        ).exists():
-            raise DraftConflictError("This draft is already being regenerated.")
-        updated_count = ConceptMap.objects.filter(
-            pk=concept_map.pk,
-            draft_updated_at=starting_draft_updated_at,
-        ).update(
-            draft_model_metadata=model_metadata,
-            draft_graph_json=graph_json,
-            draft_node_records=node_records,
-            draft_updated_at=saved_at,
-            updated_at=saved_at,
-        )
-        if updated_count != 1:
-            raise DraftConflictError(
-                "This draft changed while clusters were being created. "
-                "Review the latest draft and try again."
-            )
-
-    concept_map.draft_model_metadata = model_metadata
-    concept_map.draft_graph_json = graph_json
-    concept_map.draft_node_records = node_records
-    concept_map.draft_updated_at = saved_at
-    concept_map.updated_at = saved_at
-    return concept_map
-
-
-def _terms_from_draft_node_records(
-    node_records: list[dict[str, Any]],
-) -> list[ConceptTerm]:
-    terms: list[ConceptTerm] = []
-    for record in node_records:
-        if not isinstance(record, dict):
-            raise GraphInputError("Every draft item must be an object.")
-        label = clean_label(str(record.get("label") or ""))
-        if not label:
-            raise GraphInputError("Every draft item needs a label.")
-        projection = (
-            record.get("projection_metadata")
-            if isinstance(record.get("projection_metadata"), dict)
-            else {}
-        )
-        terms.append(
-            ConceptTerm(
-                label=label,
-                normalized_label=normalize_label(label),
-                source_type=normalize_source_type(
-                    str(record.get("source_type") or "")
-                ),
-                description=clean_description(
-                    str(record.get("description") or projection.get("description") or "")
-                ),
-                relation_type=normalize_relation_type(
-                    str(record.get("relation_type") or projection.get("relation_type") or "")
-                ),
-                set_id=record_set_id(record),
-                set_label=record_set_label(record),
-                set_color=record_set_color(record),
-            )
-        )
-    return terms
 
 
 def _replace_cluster_metadata(

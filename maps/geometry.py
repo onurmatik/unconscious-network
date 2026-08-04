@@ -152,8 +152,47 @@ def build_semantic_geometry(
     hierarchy is cut at exactly that count instead of using silhouette selection.
     """
 
+    return _build_semantic_geometry_results(
+        embeddings,
+        labels,
+        ids=ids,
+        cluster_counts=(cluster_count,),
+    )[cluster_count]
+
+
+def build_semantic_geometry_variants(
+    embeddings: Sequence[Sequence[float]],
+    labels: Sequence[str],
+    *,
+    ids: Sequence[GeometryId] | None = None,
+    cluster_counts: Sequence[int],
+) -> dict[int, SemanticGeometryResult]:
+    """Build fixed-count cluster variants over one shared semantic projection."""
+
+    if not cluster_counts:
+        raise GeometryInputError("At least one cluster_count is required.")
+    unique_counts = tuple(dict.fromkeys(cluster_counts))
+    if len(unique_counts) != len(cluster_counts):
+        raise GeometryInputError("cluster_counts must be unique.")
+    results = _build_semantic_geometry_results(
+        embeddings,
+        labels,
+        ids=ids,
+        cluster_counts=unique_counts,
+    )
+    return {count: results[count] for count in unique_counts}
+
+
+def _build_semantic_geometry_results(
+    embeddings: Sequence[Sequence[float]],
+    labels: Sequence[str],
+    *,
+    ids: Sequence[GeometryId] | None,
+    cluster_counts: Sequence[int | None],
+) -> dict[int | None, SemanticGeometryResult]:
     items = _validate_and_normalize_inputs(embeddings, labels, ids)
-    _validate_cluster_count(cluster_count, len(items))
+    for cluster_count in cluster_counts:
+        _validate_cluster_count(cluster_count, len(items))
     canonical_items = sorted(items, key=_item_key)
     raw_vectors = [item.vector for item in canonical_items]
     relative_vectors, centering_applied = _relative_vectors(raw_vectors)
@@ -167,28 +206,11 @@ def build_semantic_geometry(
     if len({(_clean_float(x), _clean_float(y)) for x, y in coordinates}) < 2:
         raise GeometryInputError("Semantic MDS projection is degenerate.")
 
-    partition, silhouette = _select_partition(
+    partitions = _select_partitions(
         layout_distance_matrix,
         canonical_items,
-        cluster_count=cluster_count,
+        cluster_counts=cluster_counts,
     )
-    cluster_ids_by_canonical_index, summaries = _summarize_clusters(
-        partition,
-        layout_distance_matrix,
-        canonical_items,
-    )
-
-    point_by_original_index: dict[int, GeometryPoint] = {}
-    for canonical_index, item in enumerate(canonical_items):
-        x, y = coordinates[canonical_index]
-        point_by_original_index[item.original_index] = GeometryPoint(
-            index=item.original_index,
-            id=item.id,
-            label=item.label,
-            x=_clean_float(x),
-            y=_clean_float(y),
-            cluster_id=cluster_ids_by_canonical_index[canonical_index],
-        )
 
     canonical_index_by_original = {
         item.original_index: canonical_index
@@ -224,7 +246,7 @@ def build_semantic_geometry(
         canonical_items,
         neighbor_k,
     )
-    metadata: dict[str, object] = {
+    base_metadata: dict[str, object] = {
         "layout_model": "set_centered_angular_mds_v1",
         "distance_metric": "cosine",
         "layout_distance_metric": "angular_distance_acos_over_pi",
@@ -242,27 +264,49 @@ def build_semantic_geometry(
         "neighbor_preservation_at_3": _clean_float(neighbor_preservation),
         "neighbor_preservation_k": neighbor_k,
         "coordinate_max_radius": _DISPLAY_MAX_RADIUS,
-        "cluster_method": (
-            "average_linkage_fixed_count_v1"
-            if cluster_count is not None
-            else "average_linkage_silhouette_v1"
-        ),
-        "cluster_selection_mode": (
-            "fixed_count" if cluster_count is not None else "silhouette"
-        ),
-        "cluster_count": len(summaries),
-        "cluster_silhouette": _clean_float(silhouette),
-        "cluster_min_silhouette": _MIN_CLUSTER_SILHOUETTE,
     }
-    if cluster_count is not None:
-        metadata["requested_cluster_count"] = cluster_count
-
-    return SemanticGeometryResult(
-        points=tuple(point_by_original_index[index] for index in range(len(items))),
-        pairs=tuple(pairs),
-        clusters=tuple(summaries),
-        metadata=metadata,
-    )
+    results: dict[int | None, SemanticGeometryResult] = {}
+    for cluster_count in cluster_counts:
+        partition, silhouette = partitions[cluster_count]
+        cluster_ids_by_canonical_index, summaries = _summarize_clusters(
+            partition,
+            layout_distance_matrix,
+            canonical_items,
+        )
+        point_by_original_index: dict[int, GeometryPoint] = {}
+        for canonical_index, item in enumerate(canonical_items):
+            x, y = coordinates[canonical_index]
+            point_by_original_index[item.original_index] = GeometryPoint(
+                index=item.original_index,
+                id=item.id,
+                label=item.label,
+                x=_clean_float(x),
+                y=_clean_float(y),
+                cluster_id=cluster_ids_by_canonical_index[canonical_index],
+            )
+        metadata = {
+            **base_metadata,
+            "cluster_method": (
+                "average_linkage_fixed_count_v1"
+                if cluster_count is not None
+                else "average_linkage_silhouette_v1"
+            ),
+            "cluster_selection_mode": (
+                "fixed_count" if cluster_count is not None else "silhouette"
+            ),
+            "cluster_count": len(summaries),
+            "cluster_silhouette": _clean_float(silhouette),
+            "cluster_min_silhouette": _MIN_CLUSTER_SILHOUETTE,
+        }
+        if cluster_count is not None:
+            metadata["requested_cluster_count"] = cluster_count
+        results[cluster_count] = SemanticGeometryResult(
+            points=tuple(point_by_original_index[index] for index in range(len(items))),
+            pairs=tuple(pairs),
+            clusters=tuple(summaries),
+            metadata=metadata,
+        )
+    return results
 
 
 def _validate_cluster_count(cluster_count: int | None, item_count: int) -> None:
@@ -552,17 +596,31 @@ def _select_partition(
     *,
     cluster_count: int | None = None,
 ) -> tuple[list[tuple[int, ...]], float]:
-    size = len(distance_matrix)
-    if cluster_count == 1:
-        return [tuple(range(size))], 0.0
-    if cluster_count is None and size < 3:
-        return [tuple(range(size))], 0.0
+    return _select_partitions(
+        distance_matrix,
+        items,
+        cluster_counts=(cluster_count,),
+    )[cluster_count]
 
-    if cluster_count is None:
+
+def _select_partitions(
+    distance_matrix: Sequence[Sequence[float]],
+    items: Sequence[_Item],
+    *,
+    cluster_counts: Sequence[int | None],
+) -> dict[int | None, tuple[list[tuple[int, ...]], float]]:
+    size = len(distance_matrix)
+    requested_counts = set(cluster_counts)
+    candidate_ks = {count for count in requested_counts if count is not None and count > 1}
+    if None in requested_counts and size >= 3:
         maximum_k = min(MAX_CLUSTER_COUNT, size - 1, max(2, size // 2))
-        candidate_ks = set(range(2, maximum_k + 1))
-    else:
-        candidate_ks = {cluster_count}
+        candidate_ks.update(range(2, maximum_k + 1))
+    if not candidate_ks:
+        full_partition = [tuple(range(size))]
+        return {
+            cluster_count: (full_partition, 0.0)
+            for cluster_count in cluster_counts
+        }
     clusters: list[tuple[int, ...]] = [(index,) for index in range(size)]
     partitions: dict[int, list[tuple[int, ...]]] = {}
 
@@ -596,20 +654,39 @@ def _select_partition(
         clusters.append(merged)
         clusters.sort(key=lambda cluster: _cluster_key(cluster, items))
 
-    scored: list[tuple[float, int, list[tuple[int, ...]]]] = []
-    for k in sorted(partitions):
-        partition = partitions[k]
-        score = _silhouette_score(partition, distance_matrix)
-        scored.append((score, k, partition))
-    if not scored:
-        return [tuple(range(size))], 0.0
-
-    best_score, _, best_partition = min(scored, key=lambda value: (-value[0], value[1]))
-    if cluster_count is not None:
-        return best_partition, best_score
-    if best_score < _MIN_CLUSTER_SILHOUETTE:
-        return [tuple(range(size))], best_score
-    return best_partition, best_score
+    scores = {
+        k: _silhouette_score(partition, distance_matrix)
+        for k, partition in partitions.items()
+    }
+    resolved: dict[int | None, tuple[list[tuple[int, ...]], float]] = {}
+    full_partition = [tuple(range(size))]
+    for cluster_count in cluster_counts:
+        if cluster_count == 1 or (cluster_count is None and size < 3):
+            resolved[cluster_count] = (full_partition, 0.0)
+            continue
+        if cluster_count is not None:
+            resolved[cluster_count] = (
+                partitions[cluster_count],
+                scores[cluster_count],
+            )
+            continue
+        scored = [
+            (scores[k], k, partitions[k])
+            for k in sorted(partitions)
+            if k <= min(MAX_CLUSTER_COUNT, size - 1, max(2, size // 2))
+        ]
+        if not scored:
+            resolved[cluster_count] = (full_partition, 0.0)
+            continue
+        best_score, _, best_partition = min(
+            scored,
+            key=lambda value: (-value[0], value[1]),
+        )
+        resolved[cluster_count] = (
+            full_partition if best_score < _MIN_CLUSTER_SILHOUETTE else best_partition,
+            best_score,
+        )
+    return resolved
 
 
 def _average_linkage_distance(

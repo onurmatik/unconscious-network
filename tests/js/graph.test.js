@@ -99,3 +99,121 @@ test('non-anchor legend lists the six closest pairs in descending similarity ord
   assert.doesNotMatch(legend.innerHTML, /Concept 6 ↔ Concept 7/);
   assert.ok(legend.innerHTML.indexOf('0.98') < legend.innerHTML.indexOf('0.91'));
 });
+
+
+function clusterVariant(count, nodeIds) {
+  const clusters = Array.from({ length: count }, (_, clusterId) => {
+    const memberIds = nodeIds.filter((_, index) => index % count === clusterId);
+    return {
+      id: clusterId,
+      label: `Theme ${count}-${clusterId}`,
+      rationale: `Shared theme ${clusterId}`,
+      member_ids: memberIds,
+      size: memberIds.length,
+    };
+  });
+  return {
+    cluster_count: count,
+    requested_cluster_count: count,
+    cluster_method: 'average_linkage_fixed_count_v1',
+    cluster_selection_mode: 'fixed_count',
+    cluster_silhouette: 0.5,
+    clusters,
+  };
+}
+
+
+test('cluster variants validate and resolve without moving semantic nodes', (t) => {
+  const graph = loadGraphModule(t, { dataset: {}, innerHTML: '' });
+  const nodeIds = ['0', '1', '2', '3'];
+  const variants = [2, 3, 4].map((count) => clusterVariant(count, nodeIds));
+  const defaultVariant = variants[1];
+  const defaultAssignments = new Map(
+    defaultVariant.clusters.flatMap((cluster) => (
+      cluster.member_ids.map((memberId) => [memberId, cluster.id])
+    )),
+  );
+  const data = {
+    nodes: nodeIds.map((id, index) => ({
+      id,
+      label: `Node ${id}`,
+      x: index * 0.1,
+      y: index * -0.2,
+      cluster: defaultAssignments.get(id),
+    })),
+    edges: [{ source: '0', target: '1', similarity: 0.8, weight: 0.8 }],
+    distances: [{ source: '0', target: '1', distance: 0.2 }],
+    meta: {
+      default_cluster_count: 3,
+      cluster_count: 3,
+      clusters: defaultVariant.clusters,
+      cluster_variants: variants,
+    },
+  };
+
+  assert.equal(graph.clusterVariantContractError(data, data.nodes), '');
+  assert.deepEqual(graph.clusterVariantCounts(data), [2, 3, 4]);
+
+  const resolved = graph.resolveClusterVariant(data, 2);
+  assert.equal(resolved.meta.cluster_count, 2);
+  assert.deepEqual(
+    resolved.nodes.map(({ x, y }) => [x, y]),
+    data.nodes.map(({ x, y }) => [x, y]),
+  );
+  assert.deepEqual(resolved.nodes.map((node) => node.cluster), [0, 1, 0, 1]);
+  assert.equal(resolved.edges, data.edges);
+  assert.equal(resolved.distances, data.distances);
+  assert.deepEqual(
+    graph.clusterReference(resolved.nodes[0], resolved.meta),
+    {
+      id: 0,
+      label: 'Theme 2-0',
+      rationale: 'Shared theme 0',
+      color: '#818CF8',
+    },
+  );
+  assert.equal(data.meta.cluster_count, 3);
+});
+
+
+test('cluster variant validation rejects duplicate or incomplete membership', (t) => {
+  const graph = loadGraphModule(t, { dataset: {}, innerHTML: '' });
+  const nodeIds = ['0', '1', '2'];
+  const variants = [2, 3].map((count) => clusterVariant(count, nodeIds));
+  variants[0].clusters[1].member_ids.push('0');
+  variants[0].clusters[1].size += 1;
+  const defaultVariant = variants[1];
+  const data = {
+    nodes: nodeIds.map((id, index) => ({ id, cluster: index })),
+    meta: {
+      default_cluster_count: 3,
+      cluster_count: 3,
+      clusters: defaultVariant.clusters,
+      cluster_variants: variants,
+    },
+  };
+
+  assert.match(
+    graph.clusterVariantContractError(data, data.nodes),
+    /cover each node exactly once/,
+  );
+});
+
+
+test('legacy graphs expose no switch options and keep their single clustering', (t) => {
+  const graph = loadGraphModule(t, { dataset: {}, innerHTML: '' });
+  const data = {
+    nodes: [
+      { id: '0', cluster: 0, x: -0.5, y: 0 },
+      { id: '1', cluster: 0, x: 0.5, y: 0 },
+    ],
+    meta: {
+      cluster_count: 1,
+      clusters: [{ id: 0, label: 'Legacy cluster' }],
+    },
+  };
+
+  assert.equal(graph.clusterVariantContractError(data, data.nodes), '');
+  assert.deepEqual(graph.clusterVariantCounts(data), []);
+  assert.equal(graph.resolveClusterVariant(data, 3), data);
+});

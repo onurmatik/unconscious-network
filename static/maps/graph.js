@@ -27,6 +27,12 @@
     const legendId = container.dataset.graphLegend;
     const legend = legendId ? document.getElementById(legendId) : null;
     if (legend) legend.innerHTML = '';
+    const clusterSwitch = document.querySelector(`[data-cluster-switch="${container.id}"]`);
+    if (clusterSwitch) {
+      clusterSwitch.classList.add('hidden');
+      clusterSwitch.classList.remove('flex');
+      clusterSwitch.innerHTML = '';
+    }
   }
 
   function semanticGraphContractError(data, nodes) {
@@ -140,6 +146,177 @@
     return '';
   }
 
+  function clusterVariantCounts(data) {
+    const variants = Array.isArray(data?.meta?.cluster_variants)
+      ? data.meta.cluster_variants
+      : [];
+    return variants
+      .map((variant) => Number(variant?.cluster_count))
+      .filter((count) => Number.isInteger(count))
+      .sort((left, right) => left - right);
+  }
+
+  function clusterVariantContractError(data, nodes) {
+    const variants = data?.meta?.cluster_variants;
+    if (variants === undefined || variants === null) return '';
+    if (!Array.isArray(variants) || variants.length === 0) {
+      return 'cluster_variants must be a non-empty list.';
+    }
+
+    const nodeIds = new Set(nodes.map((node) => String(node.id || '')));
+    const expectedCounts = [];
+    for (let count = 2; count <= Math.min(4, nodes.length); count += 1) {
+      expectedCounts.push(count);
+    }
+    const defaultCount = Number(data.meta.default_cluster_count);
+    const expectedDefault = Math.min(3, nodes.length);
+    if (!Number.isInteger(defaultCount) || defaultCount !== expectedDefault) {
+      return 'default_cluster_count does not match the graph size.';
+    }
+
+    const variantsByCount = new Map();
+    for (const variant of variants) {
+      const count = Number(variant?.cluster_count);
+      if (
+        !Number.isInteger(count)
+        || !expectedCounts.includes(count)
+        || variantsByCount.has(count)
+        || Number(variant?.requested_cluster_count) !== count
+        || variant?.cluster_method !== 'average_linkage_fixed_count_v1'
+        || variant?.cluster_selection_mode !== 'fixed_count'
+        || !hasFiniteNumber(variant?.cluster_silhouette)
+        || !Array.isArray(variant?.clusters)
+        || variant.clusters.length !== count
+      ) {
+        return 'Cluster variant metadata is invalid.';
+      }
+
+      const assignments = new Map();
+      const clusterIds = new Set();
+      for (const cluster of variant.clusters) {
+        const clusterId = cluster?.id;
+        const memberIds = cluster?.member_ids;
+        if (
+          !Number.isInteger(clusterId)
+          || clusterIds.has(clusterId)
+          || !String(cluster?.label || '').trim()
+          || !Array.isArray(memberIds)
+          || memberIds.length === 0
+          || Number(cluster?.size) !== memberIds.length
+        ) {
+          return 'Cluster variant records are invalid.';
+        }
+        clusterIds.add(clusterId);
+        for (const memberId of memberIds) {
+          if (typeof memberId !== 'string' || !nodeIds.has(memberId) || assignments.has(memberId)) {
+            return 'Cluster variant members must cover each node exactly once.';
+          }
+          assignments.set(memberId, clusterId);
+        }
+      }
+      if (assignments.size !== nodeIds.size) {
+        return 'Cluster variant members must cover each node exactly once.';
+      }
+      variantsByCount.set(count, { variant, assignments });
+    }
+
+    if (
+      variantsByCount.size !== expectedCounts.length
+      || expectedCounts.some((count) => !variantsByCount.has(count))
+    ) {
+      return 'Cluster variants are incomplete.';
+    }
+    const defaultVariant = variantsByCount.get(defaultCount);
+    if (
+      Number(data.meta.cluster_count) !== defaultCount
+      || JSON.stringify(data.meta.clusters) !== JSON.stringify(defaultVariant.variant.clusters)
+      || nodes.some((node) => node.cluster !== defaultVariant.assignments.get(String(node.id)))
+    ) {
+      return 'Top-level clusters must match the default cluster variant.';
+    }
+    return '';
+  }
+
+  function resolveClusterVariant(data, requestedCount) {
+    const variants = Array.isArray(data?.meta?.cluster_variants)
+      ? data.meta.cluster_variants
+      : [];
+    if (!variants.length) return data;
+    const fallbackCount = Number(data.meta.default_cluster_count);
+    const count = Number.isInteger(Number(requestedCount))
+      ? Number(requestedCount)
+      : fallbackCount;
+    const variant = variants.find((item) => Number(item?.cluster_count) === count);
+    if (!variant) return null;
+
+    const assignments = new Map();
+    for (const cluster of variant.clusters || []) {
+      for (const memberId of cluster.member_ids || []) {
+        assignments.set(String(memberId), cluster.id);
+      }
+    }
+    const resolvedMeta = {
+      ...data.meta,
+      ...variant,
+      cluster_variants: data.meta.cluster_variants,
+      default_cluster_count: data.meta.default_cluster_count,
+    };
+    if (!Object.hasOwn(variant, 'cluster_labels_stale')) {
+      delete resolvedMeta.cluster_labels_stale;
+    }
+    return {
+      ...data,
+      nodes: data.nodes.map((node) => ({
+        ...node,
+        cluster: assignments.get(String(node.id)),
+      })),
+      meta: resolvedMeta,
+    };
+  }
+
+  function clusterSwitchButtonClass(selected) {
+    return [
+      'flex h-7 min-w-7 items-center justify-center rounded px-2 text-[11px] font-semibold transition-colors',
+      selected
+        ? 'bg-white text-ink shadow-sm'
+        : 'text-ink/50 hover:text-ink',
+    ].join(' ');
+  }
+
+  function renderClusterSwitchControl(control, counts, selectedCount) {
+    if (!control) return;
+    const visible = counts.length > 1;
+    control.classList.toggle('hidden', !visible);
+    control.classList.toggle('flex', visible);
+    if (!visible) {
+      control.innerHTML = '';
+      return;
+    }
+    control.innerHTML = `
+      <span class="hidden text-[10px] font-bold uppercase tracking-wider text-ink/40 sm:inline">Clusters</span>
+      <div class="inline-flex items-stretch rounded border border-ink/15 bg-paper p-0.5 shadow-sm" role="group" aria-label="Cluster count">
+        ${counts.map((count) => `
+          <button
+            class="${clusterSwitchButtonClass(count === selectedCount)}"
+            type="button"
+            data-cluster-count="${count}"
+            aria-pressed="${count === selectedCount}"
+            aria-label="Show ${count} clusters"
+          >${count}</button>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  function updateClusterSwitchSelection(control, selectedCount) {
+    if (!control) return;
+    control.querySelectorAll('[data-cluster-count]').forEach((button) => {
+      const selected = Number(button.dataset.clusterCount) === selectedCount;
+      button.className = clusterSwitchButtonClass(selected);
+      button.setAttribute('aria-pressed', String(selected));
+    });
+  }
+
   function renderGraph(container) {
     if (container.networkGraphCleanup) {
       container.networkGraphCleanup();
@@ -150,12 +327,12 @@
     let active = true;
     const isStatic = container.hasAttribute('data-graph-static');
 
-    const data = parseGraphData(container.dataset.graphSource);
-    if (data && typeof data.error === 'string' && data.error.trim()) {
-      renderGraphError(container, data.error);
+    const sourceData = parseGraphData(container.dataset.graphSource);
+    if (sourceData && typeof sourceData.error === 'string' && sourceData.error.trim()) {
+      renderGraphError(container, sourceData.error);
       return;
     }
-    if (!data || !Array.isArray(data.nodes) || data.nodes.length === 0) {
+    if (!sourceData || !Array.isArray(sourceData.nodes) || sourceData.nodes.length === 0) {
       renderGraphError(container, 'Graph payload must contain at least one node.');
       return;
     }
@@ -179,8 +356,25 @@
       renderGraphError(container, 'ResizeObserver is required but is not available.');
       return;
     }
-    if (data.nodes.some((node) => typeof node?.id !== 'string' || !node.id)) {
+    if (sourceData.nodes.some((node) => typeof node?.id !== 'string' || !node.id)) {
       renderGraphError(container, 'Semantic MDS node ids must be non-empty strings.');
+      return;
+    }
+
+    const sourceNodes = sourceData.nodes.map((node) => ({ ...node, id: String(node.id) }));
+    const variantError = clusterVariantContractError(sourceData, sourceNodes);
+    if (variantError) {
+      renderGraphError(container, variantError);
+      return;
+    }
+    const availableClusterCounts = clusterVariantCounts(sourceData);
+    const requestedClusterCount = Number(container.dataset.clusterCount);
+    const initialClusterCount = availableClusterCounts.includes(requestedClusterCount)
+      ? requestedClusterCount
+      : Number(sourceData.meta?.default_cluster_count);
+    let data = resolveClusterVariant(sourceData, initialClusterCount);
+    if (!data) {
+      renderGraphError(container, 'Requested cluster variant is unavailable.');
       return;
     }
 
@@ -188,8 +382,8 @@
     const nodePopover = !isStatic && container.hasAttribute('data-node-popover')
       ? createNodePopover(container)
       : null;
-    const baseNodes = data.nodes.map((node) => ({ ...node, id: String(node.id) }));
-    const graphMeta = data.meta || {};
+    let baseNodes = data.nodes.map((node) => ({ ...node, id: String(node.id) }));
+    let graphMeta = data.meta || {};
     const contractError = semanticGraphContractError(data, baseNodes);
     if (contractError) {
       renderGraphError(container, contractError);
@@ -484,6 +678,77 @@
         .replaceAll("'", '&#039;');
     }
 
+    const clusterSwitchControl = document.querySelector(`[data-cluster-switch="${container.id}"]`);
+    let selectedClusterCount = availableClusterCounts.includes(initialClusterCount)
+      ? initialClusterCount
+      : null;
+    let clusterSwitchClickHandler = null;
+    let clusterSwitchKeyHandler = null;
+    if (clusterSwitchControl) {
+      renderClusterSwitchControl(
+        clusterSwitchControl,
+        availableClusterCounts,
+        selectedClusterCount,
+      );
+    }
+
+    function selectClusterCount(clusterCount) {
+      if (!availableClusterCounts.includes(clusterCount) || clusterCount === selectedClusterCount) {
+        return false;
+      }
+      const resolved = resolveClusterVariant(sourceData, clusterCount);
+      if (!resolved) return false;
+      const resolvedNodes = resolved.nodes.map((node) => ({ ...node, id: String(node.id) }));
+      const resolvedError = semanticGraphContractError(resolved, resolvedNodes);
+      if (resolvedError) {
+        renderGraphError(container, resolvedError);
+        return false;
+      }
+      data = resolved;
+      baseNodes = resolvedNodes;
+      graphMeta = resolved.meta || {};
+      selectedClusterCount = clusterCount;
+      container.dataset.clusterCount = String(clusterCount);
+      hideNodePopover(nodePopover);
+      renderLegend(container, baseNodes, graphMeta, baseDistances);
+      updateClusterSwitchSelection(clusterSwitchControl, clusterCount);
+      draw();
+      container.dispatchEvent(new CustomEvent('network-graph:cluster-change', {
+        detail: {
+          clusterCount,
+          nodes: baseNodes.map((node) => ({ ...node })),
+          meta: { ...graphMeta },
+        },
+      }));
+      return true;
+    }
+
+    container.networkGraphSetClusterCount = selectClusterCount;
+    if (clusterSwitchControl && availableClusterCounts.length > 1) {
+      clusterSwitchClickHandler = (event) => {
+        const button = event.target.closest('[data-cluster-count]');
+        if (!button || !clusterSwitchControl.contains(button)) return;
+        selectClusterCount(Number(button.dataset.clusterCount));
+      };
+      clusterSwitchKeyHandler = (event) => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        const button = event.target.closest('[data-cluster-count]');
+        if (!button) return;
+        event.preventDefault();
+        const currentIndex = availableClusterCounts.indexOf(Number(button.dataset.clusterCount));
+        let nextIndex = currentIndex;
+        if (event.key === 'Home') nextIndex = 0;
+        if (event.key === 'End') nextIndex = availableClusterCounts.length - 1;
+        if (event.key === 'ArrowLeft') nextIndex = Math.max(0, currentIndex - 1);
+        if (event.key === 'ArrowRight') nextIndex = Math.min(availableClusterCounts.length - 1, currentIndex + 1);
+        const nextCount = availableClusterCounts[nextIndex];
+        selectClusterCount(nextCount);
+        clusterSwitchControl.querySelector(`[data-cluster-count="${nextCount}"]`)?.focus();
+      };
+      clusterSwitchControl.addEventListener('click', clusterSwitchClickHandler);
+      clusterSwitchControl.addEventListener('keydown', clusterSwitchKeyHandler);
+    }
+
     try {
       draw();
     } catch (error) {
@@ -524,6 +789,13 @@
       active = false;
       observer.disconnect();
       if (fitButton && fitHandler) fitButton.removeEventListener('click', fitHandler);
+      if (clusterSwitchControl && clusterSwitchClickHandler) {
+        clusterSwitchControl.removeEventListener('click', clusterSwitchClickHandler);
+      }
+      if (clusterSwitchControl && clusterSwitchKeyHandler) {
+        clusterSwitchControl.removeEventListener('keydown', clusterSwitchKeyHandler);
+      }
+      delete container.networkGraphSetClusterCount;
     };
   }
 
@@ -1002,14 +1274,21 @@
     render: renderGraph,
     renderLegend,
     clusterReference,
+    clusterVariantContractError,
+    clusterVariantCounts,
     closestPairRows,
     formatSimilarityValue,
+    resolveClusterVariant,
     renderAll() {
       document.querySelectorAll('[data-network-graph]').forEach(renderGraph);
     },
     renderById(id) {
       const container = document.getElementById(id);
       if (container) renderGraph(container);
+    },
+    setClusterCount(id, clusterCount) {
+      const container = document.getElementById(id);
+      return Boolean(container?.networkGraphSetClusterCount?.(Number(clusterCount)));
     },
   };
 

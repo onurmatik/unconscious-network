@@ -41,10 +41,12 @@ stemming, dictionaries, translated labels, or category rules.
 4. Compute angular distance from the residual cosine values.
 5. Project that complete distance matrix to two dimensions with deterministic
    classical MDS.
-6. Choose deterministic average-linkage clusters using silhouette across a
-   bounded candidate count. Weak/equidistant structure remains one cluster.
-7. Persist raw and relative pair values, 2D coordinates, cluster membership,
-   member/exemplar summaries, projection stress, and neighbor preservation.
+6. Build one deterministic average-linkage hierarchy and persist fixed cuts at
+   2, 3, and 4 clusters when the node count permits. Three clusters is the
+   default display; smaller maps expose only valid cuts.
+7. Persist raw and relative pair values, one shared 2D projection, every
+   cluster variant, member/exemplar summaries, projection stress, and neighbor
+   preservation.
 
 Set-centering deliberately makes the layout relative to the current set.
 Raw cosine values remain available for comparisons that need a stable model
@@ -54,17 +56,18 @@ scale across maps.
 
 For new semantic snapshots, the browser treats the persisted MDS coordinates
 as the layout source of truth instead of running another force simulation.
-Pastel regions wrap each geometric cluster, and their labels come from the
-service annotation layer in `meta.clusters`. After cluster membership is fixed,
-the AI receives each cluster's member labels and private helper descriptions
-and returns a short shared-property label plus a rationale. It cannot change
-membership. Labels made only from member names, `+N` summaries, generic group
-names, duplicates, or incomplete cluster-id coverage are rejected; the request
-is retried once and then fails visibly rather than silently restoring the old
-member-list label. Geometry-derived representatives and full membership remain
-persisted for inspection. The same explanatory labels appear in the region,
-legend, and owner item list; rationale appears in tooltip/detail surfaces. The
-renderer accepts only the
+Pastel regions wrap the active geometric cluster variant. The creation pipeline
+labels every available 2/3/4 cut in one batched AI request and stores them in
+`meta.cluster_variants`; `meta.clusters` mirrors the default variant for
+backward-compatible readers. The AI receives each cluster's member labels and
+private helper descriptions and returns a short shared-property label plus a
+rationale. It cannot change membership. Labels made only from member names,
+`+N` summaries, generic group names, duplicates within a variant, or incomplete
+`(cluster_count, cluster_id)` coverage are rejected; the whole batch is retried
+once and then fails visibly. The detail toolbar switches variants locally while
+keeping coordinates, distances, edges, anchor values, and zoom unchanged. The
+same active explanatory labels appear in the region, legend, popover, and owner
+item list. The renderer accepts only the
 `set_centered_angular_mds_v1` contract. Missing D3, invalid coordinates,
 incomplete pair geometry, or a legacy layout model produces an explicit error;
 there is no alternate renderer or force-layout path.
@@ -290,6 +293,8 @@ cluster_method
 cluster_count
 cluster_silhouette
 clusters
+default_cluster_count
+cluster_variants
 ```
 
 The raw pair payload remains backward compatible through `similarity` and

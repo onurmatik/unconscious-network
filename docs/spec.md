@@ -70,9 +70,9 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
   distance for sets of at least four items; smaller sets use normalized raw
   vectors.
 - Use deterministic classical MDS for the persisted 2D projection.
-- Use deterministic average-linkage clustering with silhouette model selection
-  instead of connected components from a global threshold graph; keep weak
-  partitions as one cluster unless silhouette reaches `0.08`.
+- Build one deterministic average-linkage hierarchy and persist fixed 2, 3,
+  and 4-cluster cuts when permitted by the node count. Default to three
+  clusters (or two for a two-node map) without changing the shared projection.
 - Persist sparse threshold/top-k edges for compatibility and semantic-region metadata.
 - Include raw and relative values for all unordered pairs in graph JSON.
 - Store embedding vectors in SQLite JSON for v1.
@@ -88,11 +88,11 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
   invent meanings for unknown or coined tokens.
 - Require exact output cardinality and non-empty descriptions; retry a fixed
   list once and fail visibly if any label still lacks context.
-- After geometry fixes cluster membership, generate one short, discriminative
-  thematic label and rationale for every cluster from its member labels and
-  private descriptions. Reject member-name enumerations, count suffixes,
-  generic names, duplicate labels, and incomplete cluster-id coverage; retry
-  once and fail visibly if the contract is still incomplete.
+- After geometry fixes all cluster variants, generate one short,
+  discriminative thematic label and rationale for every cluster in one batched
+  request. Reject member-name enumerations, count suffixes, generic names,
+  duplicate labels within a variant, and incomplete `(cluster_count,
+  cluster_id)` coverage; retry once and fail visibly if incomplete.
 - Embed all final terms together before graph construction.
 
 ### Frontend
@@ -104,6 +104,10 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
   `meta.clusters` in the canvas, legend, and owner item list. Preserve the
   geometry-derived member/exemplar metadata and expose each label's rationale
   in detail/tooltip surfaces.
+- On draft, latest-published, and permanent-version detail views, show an
+  accessible segmented control for the available 2/3/4 variants. Switching is
+  client-side only and must preserve node coordinates, distances, edges,
+  anchor values, and the current zoom/pan transform.
 - Preserve an optional anchor's exact user-entered label. Treat it as a ranked
   color lens over the fixed graph, never as a synthetic MDS node: show the
   anchor, farther-to-closer scale, and closest ranks in a persistent bar while

@@ -1,7 +1,12 @@
 import math
 from unittest import TestCase
 
-from .geometry import MAX_CLUSTER_COUNT, GeometryInputError, build_semantic_geometry
+from .geometry import (
+    MAX_CLUSTER_COUNT,
+    GeometryInputError,
+    build_semantic_geometry,
+    build_semantic_geometry_variants,
+)
 
 
 class SemanticGeometryTests(TestCase):
@@ -124,6 +129,35 @@ class SemanticGeometryTests(TestCase):
             len({assignments[labels[start]] for start in (0, 3, 6)}),
             3,
         )
+
+    def test_fixed_cluster_variants_share_projection_and_pair_geometry(self):
+        labels = [f"item-{index}" for index in range(6)]
+        embeddings = [
+            [10.0, 3.0, 0.0, 0.0],
+            [10.0, 2.8, 0.2, 0.0],
+            [10.0, 0.0, 3.0, 0.0],
+            [10.0, 0.2, 2.8, 0.0],
+            [10.0, 0.0, 0.0, 3.0],
+            [10.0, 0.0, 0.2, 2.8],
+        ]
+
+        variants = build_semantic_geometry_variants(
+            embeddings,
+            labels,
+            cluster_counts=(2, 3, 4),
+        )
+
+        self.assertEqual(set(variants), {2, 3, 4})
+        reference_coordinates = [(point.x, point.y) for point in variants[2].points]
+        reference_pairs = variants[2].pairs
+        for cluster_count, result in variants.items():
+            self.assertEqual(result.metadata["cluster_count"], cluster_count)
+            self.assertEqual(result.metadata["requested_cluster_count"], cluster_count)
+            self.assertEqual(
+                [(point.x, point.y) for point in result.points],
+                reference_coordinates,
+            )
+            self.assertEqual(result.pairs, reference_pairs)
 
     def test_weak_equidistant_structure_stays_in_one_cluster(self):
         result = build_semantic_geometry(
