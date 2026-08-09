@@ -1,6 +1,6 @@
 (function () {
   const palette = ['#818CF8', '#2DD4BF', '#FB7185', '#FCD34D', '#A78BFA', '#38BDF8', '#F97316', '#84CC16'];
-  const SEMANTIC_MDS_LAYOUT = 'set_centered_angular_mds_v1';
+  const SEMANTIC_MDS_LAYOUT = 'raw_cosine_weighted_smacof_v1';
 
   function parseGraphData(sourceId) {
     const source = document.getElementById(sourceId);
@@ -43,22 +43,22 @@
 
     const coordinateRadius = meta.coordinate_max_radius;
     if (!hasFiniteNumber(coordinateRadius) || coordinateRadius <= 0) {
-      return 'Semantic MDS metadata must include a positive coordinate_max_radius.';
+      return 'Semantic projection metadata must include a positive coordinate_max_radius.';
     }
     if (!hasSemanticCoordinates(nodes)) {
-      return 'Semantic MDS nodes must contain finite, non-degenerate x/y coordinates.';
+      return 'Semantic projection nodes must contain finite, non-degenerate x/y coordinates.';
     }
     if (nodes.some((node) => Math.hypot(node.x, node.y) > coordinateRadius + 0.00001)) {
-      return 'Semantic MDS coordinates exceed coordinate_max_radius.';
+      return 'Semantic projection coordinates exceed coordinate_max_radius.';
     }
 
     const nodeIds = nodes.map((node) => String(node.id || ''));
     if (nodeIds.some((id) => !id) || new Set(nodeIds).size !== nodes.length) {
-      return 'Semantic MDS nodes must have unique, non-empty ids.';
+      return 'Semantic projection nodes must have unique, non-empty ids.';
     }
 
     if (!Array.isArray(meta.clusters) || meta.clusters.length === 0) {
-      return 'Semantic MDS metadata must include clusters.';
+      return 'Semantic projection metadata must include clusters.';
     }
     if (!Number.isInteger(meta.cluster_count) || meta.cluster_count !== meta.clusters.length) {
       return 'cluster_count must match the clusters metadata length.';
@@ -120,14 +120,36 @@
 
     const expectedDistanceCount = (nodes.length * (nodes.length - 1)) / 2;
     if (!Array.isArray(data.distances) || data.distances.length !== expectedDistanceCount) {
-      return `Semantic MDS requires ${expectedDistanceCount} all-pair distance records.`;
+      return `Semantic projection requires ${expectedDistanceCount} all-pair distance records.`;
     }
-    const requiredDistanceFields = ['similarity', 'distance', 'relative_similarity', 'layout_distance'];
+    const requiredDistanceFields = [
+      'similarity',
+      'distance',
+      'relative_similarity',
+      'cluster_distance',
+      'layout_distance',
+    ];
     const validNodeIds = new Set(nodeIds);
     const pairKeys = new Set();
     for (const record of data.distances) {
       if (requiredDistanceFields.some((field) => !hasFiniteNumber(record?.[field]))) {
         return 'Every distance record must contain finite raw and relative geometry values.';
+      }
+      if (
+        record.similarity < -1
+        || record.similarity > 1
+        || record.distance < 0
+        || record.distance > 2
+        || record.relative_similarity < -1
+        || record.relative_similarity > 1
+        || record.cluster_distance < 0
+        || record.cluster_distance > 1
+        || record.layout_distance < 0
+        || record.layout_distance > 2
+        || Math.abs(record.distance - (1 - record.similarity)) > 0.000002
+        || Math.abs(record.layout_distance - record.distance) > 0.000001
+      ) {
+        return 'Raw cosine and layout distances must use the same bounded pair geometry.';
       }
       const sourceId = record.source;
       const targetId = record.target;
@@ -357,7 +379,7 @@
       return;
     }
     if (sourceData.nodes.some((node) => typeof node?.id !== 'string' || !node.id)) {
-      renderGraphError(container, 'Semantic MDS node ids must be non-empty strings.');
+      renderGraphError(container, 'Semantic projection node ids must be non-empty strings.');
       return;
     }
 
@@ -397,6 +419,7 @@
       similarity: Number(distance.similarity),
       distance: Number(distance.distance),
       relative_similarity: Number(distance.relative_similarity),
+      cluster_distance: Number(distance.cluster_distance),
       layout_distance: Number(distance.layout_distance),
     }));
 
@@ -437,6 +460,10 @@
       const nodes = baseNodes.map((node) => ({ ...node }));
       const compact = width < 640;
       seedSemanticNodePositions(nodes, width, height, compact, graphMeta);
+      const nodeCollisionMetrics = separateOverlappingNodes(nodes, width, height);
+      container.dataset.nodeCollisionLayout = 'anchored_minimum_separation_v1';
+      container.dataset.nodeOverlapCount = String(nodeCollisionMetrics.overlapCount);
+      container.dataset.nodeMaxDisplacement = nodeCollisionMetrics.maxDisplacement.toFixed(2);
 
       regionLayer.selectAll('*').remove();
       regionLabelLayer.selectAll('*').remove();
@@ -460,6 +487,9 @@
         .data(nodes)
         .join('circle')
         .attr('data-node-id', (node) => node.id)
+        .attr('data-semantic-x', (node) => node.semanticX)
+        .attr('data-semantic-y', (node) => node.semanticY)
+        .attr('data-display-displacement', (node) => node.displayDisplacement)
         .attr('r', nodeRadius)
         .attr('fill', nodeColor)
         .attr('stroke', '#ffffff')
@@ -1070,13 +1100,110 @@
     const availableWidth = width - horizontalPadding * 2;
     const availableHeight = height - verticalPadding * 2;
     if (availableWidth <= 0 || availableHeight <= 0) {
-      throw new Error('Graph container is too small for semantic MDS rendering.');
+      throw new Error('Graph container is too small for semantic projection rendering.');
     }
     const scale = Math.min(availableWidth, availableHeight) / (coordinateRadius * 2);
     nodes.forEach((node) => {
       node.x = width / 2 + Number(node.x) * scale;
       node.y = height / 2 + Number(node.y) * scale;
     });
+  }
+
+  function separateOverlappingNodes(nodes, width, height, options = {}) {
+    const gap = Number.isFinite(Number(options.gap)) ? Number(options.gap) : 3;
+    const anchoredPasses = Number.isInteger(options.anchoredPasses) ? options.anchoredPasses : 28;
+    const constraintPasses = Number.isInteger(options.constraintPasses) ? options.constraintPasses : 20;
+    const boundaryGap = 2;
+
+    nodes.forEach((node) => {
+      node.semanticX = Number(node.x);
+      node.semanticY = Number(node.y);
+    });
+
+    function projectPair(left, right) {
+      let dx = right.x - left.x;
+      let dy = right.y - left.y;
+      let distance = Math.hypot(dx, dy);
+      const minimumDistance = nodeRadius(left) + nodeRadius(right) + gap;
+      if (distance >= minimumDistance - 0.01) return 0;
+      if (distance <= 1e-9) {
+        const direction = stablePairDirection(left.id, right.id);
+        dx = direction.x;
+        dy = direction.y;
+        distance = 1;
+      }
+      const correction = (minimumDistance - distance) / 2;
+      const unitX = dx / distance;
+      const unitY = dy / distance;
+      left.x -= unitX * correction;
+      left.y -= unitY * correction;
+      right.x += unitX * correction;
+      right.y += unitY * correction;
+      return minimumDistance - distance;
+    }
+
+    function clampNode(node) {
+      const radius = nodeRadius(node) + boundaryGap;
+      node.x = Math.max(radius, Math.min(width - radius, node.x));
+      node.y = Math.max(radius, Math.min(height - radius, node.y));
+    }
+
+    for (let pass = 0; pass < anchoredPasses + constraintPasses; pass += 1) {
+      let maximumCorrection = 0;
+      for (let leftIndex = 0; leftIndex < nodes.length - 1; leftIndex += 1) {
+        for (let rightIndex = leftIndex + 1; rightIndex < nodes.length; rightIndex += 1) {
+          maximumCorrection = Math.max(
+            maximumCorrection,
+            projectPair(nodes[leftIndex], nodes[rightIndex]),
+          );
+        }
+      }
+      nodes.forEach((node) => {
+        if (pass < anchoredPasses) {
+          node.x = node.semanticX + (node.x - node.semanticX) * 0.94;
+          node.y = node.semanticY + (node.y - node.semanticY) * 0.94;
+        }
+        clampNode(node);
+      });
+      if (pass >= anchoredPasses && maximumCorrection < 0.01) break;
+    }
+
+    let overlapCount = 0;
+    for (let leftIndex = 0; leftIndex < nodes.length - 1; leftIndex += 1) {
+      for (let rightIndex = leftIndex + 1; rightIndex < nodes.length; rightIndex += 1) {
+        const left = nodes[leftIndex];
+        const right = nodes[rightIndex];
+        const minimumDistance = nodeRadius(left) + nodeRadius(right) + gap;
+        if (Math.hypot(right.x - left.x, right.y - left.y) < minimumDistance - 0.25) {
+          overlapCount += 1;
+        }
+      }
+    }
+    nodes.forEach((node) => {
+      node.displayDisplacement = Math.hypot(
+        node.x - node.semanticX,
+        node.y - node.semanticY,
+      );
+    });
+    return {
+      overlapCount,
+      maxDisplacement: Math.max(0, ...nodes.map((node) => node.displayDisplacement)),
+    };
+  }
+
+  function stablePairDirection(leftId, rightId) {
+    const leftKey = String(leftId);
+    const rightKey = String(rightId);
+    const ordered = [leftKey, rightKey].sort();
+    const key = ordered.join('\u0000');
+    let hash = 2166136261;
+    for (let index = 0; index < key.length; index += 1) {
+      hash ^= key.charCodeAt(index);
+      hash = Math.imul(hash, 16777619);
+    }
+    const angle = ((hash >>> 0) / 4294967296) * Math.PI * 2;
+    const direction = leftKey === ordered[0] ? 1 : -1;
+    return { x: Math.cos(angle) * direction, y: Math.sin(angle) * direction };
   }
 
   function renderLegend(container, nodes, meta = {}, distances = []) {
@@ -1277,6 +1404,7 @@
     clusterVariantContractError,
     clusterVariantCounts,
     closestPairRows,
+    separateOverlappingNodes,
     formatSimilarityValue,
     resolveClusterVariant,
     renderAll() {

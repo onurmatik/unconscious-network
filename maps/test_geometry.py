@@ -20,7 +20,7 @@ class SemanticGeometryTests(TestCase):
         with self.assertRaises(GeometryInputError):
             build_semantic_geometry([[1.0, 0.0], [0.0, 0.0]], ["item-a", "item-b"])
 
-    def test_raw_cosine_values_and_angular_transform_are_correct_and_monotonic(self):
+    def test_raw_cosine_values_drive_layout_distance_and_centered_values_drive_clustering(self):
         result = build_semantic_geometry(
             [[2.0, 0.0], [1.0, 1.0], [0.0, 3.0]],
             ["item-a", "item-b", "item-c"],
@@ -33,8 +33,12 @@ class SemanticGeometryTests(TestCase):
         self.assertAlmostEqual(pairs[(0, 2)].raw_distance, 1.0)
         self.assertAlmostEqual(pairs[(0, 1)].relative_similarity, pairs[(0, 1)].raw_similarity)
         self.assertAlmostEqual(
-            pairs[(0, 1)].layout_distance,
+            pairs[(0, 1)].cluster_distance,
             math.acos(pairs[(0, 1)].relative_similarity) / math.pi,
+        )
+        self.assertAlmostEqual(
+            pairs[(0, 1)].layout_distance,
+            pairs[(0, 1)].raw_distance,
         )
         self.assertLess(pairs[(0, 1)].layout_distance, pairs[(0, 2)].layout_distance)
 
@@ -54,10 +58,49 @@ class SemanticGeometryTests(TestCase):
         self.assertGreater(opposing.raw_similarity, 0.9)
         self.assertLess(opposing.raw_distance, 0.1)
         self.assertLess(opposing.relative_similarity, -0.95)
-        self.assertGreater(opposing.layout_distance, 0.9)
+        self.assertGreater(opposing.cluster_distance, 0.9)
+        self.assertAlmostEqual(opposing.layout_distance, opposing.raw_distance)
         self.assertGreater(pairs[(0, 1)].relative_similarity, 0.95)
         self.assertTrue(result.metadata["centering_applied"])
         self.assertEqual(result.metadata["relative_vector_model"], "set_centered_l2_residuals")
+
+    def test_weighted_projection_keeps_the_raw_cosine_closest_pairs_visually_closest(self):
+        labels = ["a", "b", "c", "d", "e"]
+        result = build_semantic_geometry(
+            [
+                [1.0, 0.0, 0.0],
+                [0.99, 0.1, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.99, 0.1],
+                [0.0, 0.0, 1.0],
+            ],
+            labels,
+            cluster_count=3,
+        )
+        coordinates = {point.index: (point.x, point.y) for point in result.points}
+        pair_rows = [
+            (
+                pair.raw_distance,
+                math.dist(
+                    coordinates[pair.source_index],
+                    coordinates[pair.target_index],
+                ),
+                {labels[pair.source_index], labels[pair.target_index]},
+            )
+            for pair in result.pairs
+        ]
+
+        semantic_closest = {
+            frozenset(pair_labels)
+            for _, _, pair_labels in sorted(pair_rows, key=lambda row: row[0])[:2]
+        }
+        projected_closest = {
+            frozenset(pair_labels)
+            for _, _, pair_labels in sorted(pair_rows, key=lambda row: row[1])[:2]
+        }
+
+        self.assertEqual(semantic_closest, {frozenset({"a", "b"}), frozenset({"c", "d"})})
+        self.assertEqual(projected_closest, semantic_closest)
 
     def test_average_linkage_finds_strong_synthetic_groups_and_uses_real_exemplars(self):
         labels = [f"item-{index}" for index in range(8)]
@@ -366,14 +409,19 @@ class SemanticGeometryTests(TestCase):
             [f"item-{index}" for index in range(6)],
         )
 
-        self.assertEqual(result.metadata["layout_model"], "set_centered_angular_mds_v1")
+        self.assertEqual(result.metadata["layout_model"], "raw_cosine_weighted_smacof_v1")
         self.assertEqual(result.metadata["distance_metric"], "cosine")
         self.assertEqual(
             result.metadata["layout_distance_metric"],
-            "angular_distance_acos_over_pi",
+            "raw_cosine_distance_1_minus_cosine",
         )
+        self.assertEqual(result.metadata["projection_method"], "weighted_metric_smacof_2d")
+        self.assertEqual(result.metadata["layout_weight_model"], "inverse_distance_with_floor")
+        self.assertGreater(result.metadata["projection_iterations"], 0)
         self.assertGreaterEqual(result.metadata["projection_stress"], 0.0)
         self.assertLessEqual(result.metadata["projection_stress"], 1.0)
+        self.assertGreaterEqual(result.metadata["weighted_projection_stress"], 0.0)
+        self.assertLessEqual(result.metadata["weighted_projection_stress"], 1.0)
         self.assertGreaterEqual(result.metadata["neighbor_preservation_at_3"], 0.0)
         self.assertLessEqual(result.metadata["neighbor_preservation_at_3"], 1.0)
         self.assertEqual(result.metadata["neighbor_preservation_k"], 3)
@@ -385,5 +433,6 @@ class SemanticGeometryTests(TestCase):
         self.assertEqual(len(payload["points"]), 6)
         self.assertEqual(len(payload["pairs"]), 15)
         self.assertIn("relative_similarity", payload["pairs"][0])
+        self.assertIn("cluster_distance", payload["pairs"][0])
         self.assertIn("layout_distance", payload["pairs"][0])
         self.assertIn("representative_labels", payload["clusters"][0])

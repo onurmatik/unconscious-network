@@ -1,3 +1,4 @@
+from copy import deepcopy
 from datetime import date
 
 from django.db import connection
@@ -85,6 +86,137 @@ class DeletePreContractMapsMigrationTests(TransactionTestCase):
         self.assertEqual(ConceptMap.objects.count(), 0)
         self.assertEqual(ConceptMapVersion.objects.count(), 0)
         self.assertEqual(MapOfDaySelection.objects.count(), 0)
+
+
+class RawCosineWeightedSmacofMigrationTests(TransactionTestCase):
+    migrate_from = ("maps", "0007_map_briefs")
+    migrate_to = ("maps", "0008_raw_cosine_weighted_smacof_layout")
+
+    def setUp(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate([self.migrate_from])
+        old_apps = executor.loader.project_state([self.migrate_from]).apps
+        self._map_id, self._version_id = self._seed_old_state(old_apps)
+
+        executor = MigrationExecutor(connection)
+        executor.migrate([self.migrate_to])
+        self.apps = executor.loader.project_state([self.migrate_to]).apps
+
+    def tearDown(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
+        super().tearDown()
+
+    def _seed_old_state(self, apps):
+        User = apps.get_model("auth", "User")
+        ConceptMap = apps.get_model("maps", "ConceptMap")
+        ConceptMapVersion = apps.get_model("maps", "ConceptMapVersion")
+        ConceptNode = apps.get_model("maps", "ConceptNode")
+
+        owner = User.objects.create(username="projection-migration-owner")
+        embeddings = [
+            [1.0, 0.0, 0.0],
+            [0.9, 0.1, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.9, 0.1],
+        ]
+        labels = ["alpha", "beta", "gamma", "delta"]
+        records = [
+            {
+                "index": index,
+                "label": label,
+                "normalized_label": label,
+                "source_type": "user",
+                "embedding_vector": embedding,
+                "projection_metadata": {"x": index * 0.1, "y": 0.0},
+                "cluster": index % 2,
+                "degree": 0,
+            }
+            for index, (label, embedding) in enumerate(zip(labels, embeddings, strict=True))
+        ]
+        old_graph = {
+            "nodes": [
+                {
+                    "id": str(index),
+                    "label": label,
+                    "x": index * 0.1,
+                    "y": 0.0,
+                    "cluster": index % 2,
+                }
+                for index, label in enumerate(labels)
+            ],
+            "edges": [],
+            "distances": [],
+            "meta": {
+                "layout_model": "set_centered_angular_mds_v1",
+                "cluster_count": 2,
+                "clusters": [
+                    {"id": 0, "label": "first cluster"},
+                    {"id": 1, "label": "second cluster"},
+                ],
+            },
+        }
+        concept_map = ConceptMap.objects.create(
+            owner=owner,
+            draft_title="old projection",
+            draft_raw_input="\n".join(labels),
+            draft_graph_json=deepcopy(old_graph),
+            draft_model_metadata=deepcopy(old_graph["meta"]),
+            draft_node_records=deepcopy(records),
+        )
+        version = ConceptMapVersion.objects.create(
+            concept_map=concept_map,
+            version_number=1,
+            title="old projection",
+            raw_input="\n".join(labels),
+            graph_json=deepcopy(old_graph),
+            model_metadata=deepcopy(old_graph["meta"]),
+        )
+        for record in records:
+            ConceptNode.objects.create(
+                version=version,
+                label=record["label"],
+                normalized_label=record["normalized_label"],
+                source_type=record["source_type"],
+                embedding_vector=record["embedding_vector"],
+                projection_metadata=record["projection_metadata"],
+                cluster=record["cluster"],
+            )
+        return concept_map.pk, version.pk
+
+    def test_reprojects_drafts_versions_and_persisted_node_coordinates(self):
+        ConceptMap = self.apps.get_model("maps", "ConceptMap")
+        ConceptMapVersion = self.apps.get_model("maps", "ConceptMapVersion")
+        ConceptNode = self.apps.get_model("maps", "ConceptNode")
+
+        concept_map = ConceptMap.objects.get(pk=self._map_id)
+        version = ConceptMapVersion.objects.get(pk=self._version_id)
+        version_nodes = list(
+            ConceptNode.objects.filter(version_id=version.pk).order_by("id")
+        )
+
+        for graph in (concept_map.draft_graph_json, version.graph_json):
+            self.assertEqual(
+                graph["meta"]["layout_model"],
+                "raw_cosine_weighted_smacof_v1",
+            )
+            self.assertEqual(len(graph["distances"]), 6)
+            self.assertEqual(graph["meta"]["cluster_count"], 2)
+            self.assertEqual(len(graph["meta"]["clusters"]), 2)
+            self.assertTrue(
+                all(
+                    pair["layout_distance"] == pair["distance"]
+                    and "cluster_distance" in pair
+                    for pair in graph["distances"]
+                )
+            )
+        self.assertEqual(
+            [
+                (node.projection_metadata["x"], node.projection_metadata["y"])
+                for node in version_nodes
+            ],
+            [(node["x"], node["y"]) for node in version.graph_json["nodes"]],
+        )
 
 
 class MapBriefMigrationTests(TransactionTestCase):

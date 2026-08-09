@@ -17,6 +17,9 @@ GeometryId: TypeAlias = str | int
 _EPSILON = 1e-12
 _CENTERING_MIN_ITEMS = 4
 _DISPLAY_MAX_RADIUS = 0.52
+_SMACOF_WEIGHT_DISTANCE_FLOOR = 0.05
+_SMACOF_MAX_ITERATIONS = 240
+_SMACOF_RELATIVE_TOLERANCE = 1e-9
 MAX_CLUSTER_COUNT = 6
 # Homogeneous concept sets naturally have modest absolute silhouette values:
 # the common set meaning has already been removed and the remaining facets can
@@ -59,6 +62,7 @@ class PairGeometry:
     raw_similarity: float
     raw_distance: float
     relative_similarity: float
+    cluster_distance: float
     layout_distance: float
 
     @property
@@ -84,6 +88,7 @@ class PairGeometry:
             "raw_similarity": self.raw_similarity,
             "raw_distance": self.raw_distance,
             "relative_similarity": self.relative_similarity,
+            "cluster_distance": self.cluster_distance,
             "layout_distance": self.layout_distance,
         }
 
@@ -199,15 +204,19 @@ def _build_semantic_geometry_results(
 
     raw_similarity_matrix = _cosine_matrix(raw_vectors)
     relative_similarity_matrix = _cosine_matrix(relative_vectors)
-    layout_distance_matrix = _angular_distance_matrix(relative_similarity_matrix)
+    cluster_distance_matrix = _angular_distance_matrix(relative_similarity_matrix)
+    layout_distance_matrix = _cosine_distance_matrix(raw_similarity_matrix)
 
-    raw_coordinates, positive_eigenvalues = _classical_mds(layout_distance_matrix)
+    raw_coordinates, projection_iterations = _weighted_smacof(
+        layout_distance_matrix,
+        canonical_items,
+    )
     coordinates = _canonicalize_and_scale_coordinates(raw_coordinates, canonical_items)
     if len({(_clean_float(x), _clean_float(y)) for x, y in coordinates}) < 2:
-        raise GeometryInputError("Semantic MDS projection is degenerate.")
+        raise GeometryInputError("Semantic projection is degenerate.")
 
     partitions = _select_partitions(
-        layout_distance_matrix,
+        cluster_distance_matrix,
         canonical_items,
         cluster_counts=cluster_counts,
     )
@@ -232,13 +241,19 @@ def _build_semantic_geometry_results(
                     raw_similarity=_clean_float(raw_similarity),
                     raw_distance=_clean_float(1.0 - raw_similarity),
                     relative_similarity=_clean_float(relative_similarity),
-                    layout_distance=_clean_float(
-                        layout_distance_matrix[source_canonical][target_canonical]
+                    cluster_distance=_clean_float(
+                        cluster_distance_matrix[source_canonical][target_canonical]
                     ),
+                    layout_distance=_clean_float(1.0 - raw_similarity),
                 )
             )
 
     projection_stress = _projection_stress(layout_distance_matrix, coordinates)
+    weighted_projection_stress = _projection_stress(
+        layout_distance_matrix,
+        coordinates,
+        weights=_inverse_distance_weights(layout_distance_matrix),
+    )
     neighbor_k = min(3, max(0, len(items) - 1))
     neighbor_preservation = _neighbor_preservation(
         layout_distance_matrix,
@@ -247,10 +262,13 @@ def _build_semantic_geometry_results(
         neighbor_k,
     )
     base_metadata: dict[str, object] = {
-        "layout_model": "set_centered_angular_mds_v1",
+        "layout_model": "raw_cosine_weighted_smacof_v1",
         "distance_metric": "cosine",
-        "layout_distance_metric": "angular_distance_acos_over_pi",
+        "layout_distance_metric": "raw_cosine_distance_1_minus_cosine",
+        "layout_weight_model": "inverse_distance_with_floor",
+        "layout_weight_distance_floor": _SMACOF_WEIGHT_DISTANCE_FLOOR,
         "relative_similarity_metric": "cosine",
+        "cluster_distance_metric": "set_centered_angular_distance_acos_over_pi",
         "relative_vector_model": (
             "set_centered_l2_residuals"
             if centering_applied
@@ -258,9 +276,11 @@ def _build_semantic_geometry_results(
         ),
         "centering_applied": centering_applied,
         "centering_min_items": _CENTERING_MIN_ITEMS,
-        "projection_method": "classical_mds_2d",
-        "projection_positive_eigenvalues": len(positive_eigenvalues),
+        "cluster_centering_applied": centering_applied,
+        "projection_method": "weighted_metric_smacof_2d",
+        "projection_iterations": projection_iterations,
         "projection_stress": _clean_float(projection_stress),
+        "weighted_projection_stress": _clean_float(weighted_projection_stress),
         "neighbor_preservation_at_3": _clean_float(neighbor_preservation),
         "neighbor_preservation_k": neighbor_k,
         "coordinate_max_radius": _DISPLAY_MAX_RADIUS,
@@ -270,7 +290,7 @@ def _build_semantic_geometry_results(
         partition, silhouette = partitions[cluster_count]
         cluster_ids_by_canonical_index, summaries = _summarize_clusters(
             partition,
-            layout_distance_matrix,
+            cluster_distance_matrix,
             canonical_items,
         )
         point_by_original_index: dict[int, GeometryPoint] = {}
@@ -429,6 +449,19 @@ def _cosine_matrix(vectors: Sequence[Sequence[float]]) -> list[list[float]]:
     return matrix
 
 
+def _cosine_distance_matrix(
+    similarity_matrix: Sequence[Sequence[float]],
+) -> list[list[float]]:
+    size = len(similarity_matrix)
+    matrix = [[0.0] * size for _ in range(size)]
+    for source in range(size):
+        for target in range(source + 1, size):
+            distance = 1.0 - _clamp(similarity_matrix[source][target], -1.0, 1.0)
+            matrix[source][target] = distance
+            matrix[target][source] = distance
+    return matrix
+
+
 def _angular_distance_matrix(similarity_matrix: Sequence[Sequence[float]]) -> list[list[float]]:
     size = len(similarity_matrix)
     matrix = [[0.0] * size for _ in range(size)]
@@ -438,6 +471,194 @@ def _angular_distance_matrix(similarity_matrix: Sequence[Sequence[float]]) -> li
             matrix[source][target] = distance
             matrix[target][source] = distance
     return matrix
+
+
+def _inverse_distance_weights(
+    distance_matrix: Sequence[Sequence[float]],
+) -> list[list[float]]:
+    size = len(distance_matrix)
+    weights = [[0.0] * size for _ in range(size)]
+    for source in range(size):
+        for target in range(source + 1, size):
+            weight = 1.0 / max(
+                _SMACOF_WEIGHT_DISTANCE_FLOOR,
+                distance_matrix[source][target],
+            )
+            weights[source][target] = weight
+            weights[target][source] = weight
+    return weights
+
+
+def _weighted_smacof(
+    distance_matrix: Sequence[Sequence[float]],
+    items: Sequence[_Item],
+) -> tuple[list[tuple[float, float]], int]:
+    """Minimize inverse-distance-weighted metric stress in two dimensions.
+
+    Classical MDS provides a deterministic start. The Guttman transform then
+    minimizes stress against the raw cosine-distance matrix, giving the pairs
+    shown as most similar in the UI the greatest local fidelity.
+    """
+
+    size = len(distance_matrix)
+    if size == 1:
+        return [(0.0, 0.0)], 0
+
+    weights = _inverse_distance_weights(distance_matrix)
+    coordinates, _positive_eigenvalues = _classical_mds(distance_matrix)
+    coordinates = _jitter_coincident_coordinates(coordinates, items)
+
+    laplacian = [[0.0] * size for _ in range(size)]
+    for source in range(size):
+        for target in range(source + 1, size):
+            weight = weights[source][target]
+            laplacian[source][source] += weight
+            laplacian[target][target] += weight
+            laplacian[source][target] -= weight
+            laplacian[target][source] -= weight
+    stabilized = [
+        [laplacian[row][column] + 1.0 / size for column in range(size)]
+        for row in range(size)
+    ]
+    factor = _cholesky_factor(stabilized)
+
+    previous_stress = _raw_weighted_stress(distance_matrix, coordinates, weights)
+    completed_iterations = 0
+    for iteration in range(1, _SMACOF_MAX_ITERATIONS + 1):
+        rhs_x = [0.0] * size
+        rhs_y = [0.0] * size
+        for source in range(size):
+            source_x, source_y = coordinates[source]
+            for target in range(source + 1, size):
+                target_x, target_y = coordinates[target]
+                delta_x = source_x - target_x
+                delta_y = source_y - target_y
+                projected_distance = math.hypot(delta_x, delta_y)
+                target_distance = distance_matrix[source][target]
+                if projected_distance <= _EPSILON or target_distance <= _EPSILON:
+                    coefficient = 0.0
+                else:
+                    coefficient = (
+                        weights[source][target]
+                        * target_distance
+                        / projected_distance
+                    )
+                contribution_x = coefficient * delta_x
+                contribution_y = coefficient * delta_y
+                rhs_x[source] += contribution_x
+                rhs_y[source] += contribution_y
+                rhs_x[target] -= contribution_x
+                rhs_y[target] -= contribution_y
+
+        next_x = _cholesky_solve(factor, rhs_x)
+        next_y = _cholesky_solve(factor, rhs_y)
+        next_coordinates = _center_coordinates(list(zip(next_x, next_y, strict=True)))
+        next_stress = _raw_weighted_stress(
+            distance_matrix,
+            next_coordinates,
+            weights,
+        )
+        if next_stress > previous_stress + max(_EPSILON, previous_stress * 1e-10):
+            break
+
+        coordinates = next_coordinates
+        completed_iterations = iteration
+        improvement = previous_stress - next_stress
+        if improvement <= max(_EPSILON, previous_stress * _SMACOF_RELATIVE_TOLERANCE):
+            break
+        previous_stress = next_stress
+
+    return coordinates, completed_iterations
+
+
+def _center_coordinates(
+    coordinates: Sequence[tuple[float, float]],
+) -> list[tuple[float, float]]:
+    mean_x = sum(x for x, _ in coordinates) / len(coordinates)
+    mean_y = sum(y for _, y in coordinates) / len(coordinates)
+    return [(x - mean_x, y - mean_y) for x, y in coordinates]
+
+
+def _jitter_coincident_coordinates(
+    coordinates: Sequence[tuple[float, float]],
+    items: Sequence[_Item],
+) -> list[tuple[float, float]]:
+    scale = max((math.hypot(x, y) for x, y in coordinates), default=1.0)
+    jitter = max(scale, 1.0) * 1e-7
+    buckets: dict[tuple[int, int], list[int]] = {}
+    for index, (x, y) in enumerate(coordinates):
+        key = (round(x / jitter), round(y / jitter))
+        buckets.setdefault(key, []).append(index)
+
+    resolved = list(coordinates)
+    for indices in buckets.values():
+        if len(indices) < 2:
+            continue
+        ordered = sorted(indices, key=lambda index: _item_key(items[index]))
+        for position, index in enumerate(ordered):
+            angle = (2.0 * math.pi * position) / len(ordered)
+            x, y = resolved[index]
+            resolved[index] = (
+                x + math.cos(angle) * jitter,
+                y + math.sin(angle) * jitter,
+            )
+    return _center_coordinates(resolved)
+
+
+def _cholesky_factor(matrix: Sequence[Sequence[float]]) -> list[list[float]]:
+    size = len(matrix)
+    factor = [[0.0] * size for _ in range(size)]
+    for row in range(size):
+        for column in range(row + 1):
+            value = matrix[row][column] - sum(
+                factor[row][index] * factor[column][index]
+                for index in range(column)
+            )
+            if row == column:
+                if value <= _EPSILON:
+                    raise GeometryInputError("Weighted SMACOF system is not positive definite.")
+                factor[row][column] = math.sqrt(value)
+            else:
+                factor[row][column] = value / factor[column][column]
+    return factor
+
+
+def _cholesky_solve(
+    factor: Sequence[Sequence[float]],
+    values: Sequence[float],
+) -> list[float]:
+    size = len(factor)
+    forward = [0.0] * size
+    for row in range(size):
+        forward[row] = (
+            values[row]
+            - sum(factor[row][column] * forward[column] for column in range(row))
+        ) / factor[row][row]
+
+    solution = [0.0] * size
+    for row in range(size - 1, -1, -1):
+        solution[row] = (
+            forward[row]
+            - sum(factor[column][row] * solution[column] for column in range(row + 1, size))
+        ) / factor[row][row]
+    return solution
+
+
+def _raw_weighted_stress(
+    distance_matrix: Sequence[Sequence[float]],
+    coordinates: Sequence[tuple[float, float]],
+    weights: Sequence[Sequence[float]],
+) -> float:
+    return sum(
+        weights[source][target]
+        * (
+            distance_matrix[source][target]
+            - math.dist(coordinates[source], coordinates[target])
+        )
+        ** 2
+        for source in range(len(distance_matrix))
+        for target in range(source + 1, len(distance_matrix))
+    )
 
 
 def _classical_mds(
@@ -794,28 +1015,51 @@ def _cluster_medoid(
 def _projection_stress(
     distance_matrix: Sequence[Sequence[float]],
     coordinates: Sequence[tuple[float, float]],
+    *,
+    weights: Sequence[Sequence[float]] | None = None,
 ) -> float:
     target_distances: list[float] = []
     projected_distances: list[float] = []
+    pair_weights: list[float] = []
     for source in range(len(distance_matrix)):
         for target in range(source + 1, len(distance_matrix)):
             target_distances.append(distance_matrix[source][target])
             projected_distances.append(
                 math.dist(coordinates[source], coordinates[target])
             )
-    denominator = sum(distance * distance for distance in target_distances)
+            pair_weights.append(1.0 if weights is None else weights[source][target])
+    denominator = sum(
+        weight * distance * distance
+        for weight, distance in zip(pair_weights, target_distances, strict=True)
+    )
     if denominator <= _EPSILON:
         return 0.0
-    projected_energy = sum(distance * distance for distance in projected_distances)
+    projected_energy = sum(
+        weight * distance * distance
+        for weight, distance in zip(pair_weights, projected_distances, strict=True)
+    )
     if projected_energy <= _EPSILON:
         return 1.0
     optimal_scale = (
-        sum(target * projected for target, projected in zip(target_distances, projected_distances))
+        sum(
+            weight * target * projected
+            for weight, target, projected in zip(
+                pair_weights,
+                target_distances,
+                projected_distances,
+                strict=True,
+            )
+        )
         / projected_energy
     )
     residual = sum(
-        (target - optimal_scale * projected) ** 2
-        for target, projected in zip(target_distances, projected_distances)
+        weight * (target - optimal_scale * projected) ** 2
+        for weight, target, projected in zip(
+            pair_weights,
+            target_distances,
+            projected_distances,
+            strict=True,
+        )
     )
     return math.sqrt(max(0.0, residual) / denominator)
 

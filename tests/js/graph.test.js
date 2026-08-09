@@ -101,6 +101,28 @@ test('non-anchor legend lists the six closest pairs in descending similarity ord
 });
 
 
+test('node collision pass opens glyph overlaps while preserving semantic coordinates', (t) => {
+  const graph = loadGraphModule(t, { dataset: {}, innerHTML: '' });
+  const nodes = [
+    { id: 'a', x: 100, y: 100 },
+    { id: 'b', x: 100, y: 100 },
+    { id: 'c', x: 220, y: 160 },
+  ];
+
+  const metrics = graph.separateOverlappingNodes(nodes, 320, 240);
+
+  assert.equal(metrics.overlapCount, 0);
+  assert.ok(Math.hypot(nodes[1].x - nodes[0].x, nodes[1].y - nodes[0].y) >= 20.75);
+  assert.deepEqual(
+    nodes.map(({ semanticX, semanticY }) => [semanticX, semanticY]),
+    [[100, 100], [100, 100], [220, 160]],
+  );
+  assert.ok(nodes[0].displayDisplacement > 0);
+  assert.ok(nodes[1].displayDisplacement > 0);
+  assert.equal(nodes[2].displayDisplacement, 0);
+});
+
+
 function clusterVariant(count, nodeIds) {
   const clusters = Array.from({ length: count }, (_, clusterId) => {
     const memberIds = nodeIds.filter((_, index) => index % count === clusterId);

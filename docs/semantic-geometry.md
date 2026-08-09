@@ -2,10 +2,11 @@
 
 ## Goal
 
-The map should reveal useful structure *inside the supplied concept set* while
-keeping the original embedding similarity available for inspection. These are
-different jobs, so the pipeline keeps separate representations for semantic
-measurement, relative layout, clustering, and display.
+The map should make its visible proximity agree with the raw cosine values
+shown to users while still revealing useful cluster structure *inside the
+supplied concept set*. These are different jobs, so the pipeline uses raw
+cosine distance for layout and set-centered angular distance only for
+clustering.
 
 ## Why a distance power is not the core fix
 
@@ -27,7 +28,7 @@ piecewise `1.35` power curve. The remaining problem was architectural: a
 fully-connected force graph tried to satisfy every pairwise constraint while
 collision and repulsion forces contradicted the closest target distances.
 
-## Geometry v1
+## Geometry v2
 
 `maps.geometry.build_semantic_geometry()` is language-agnostic and uses no
 stemming, dictionaries, translated labels, or category rules.
@@ -35,27 +36,30 @@ stemming, dictionaries, translated labels, or category rules.
 1. L2-normalize every embedding.
 2. Keep raw cosine similarity and `1 - cosine` as the inspectable semantic
    values.
-3. For sets with at least four items, subtract the set centroid and normalize
-   the residual vectors. This removes the direction shared by the whole set
-   (for example, generic "animal-ness") and exposes within-set facets.
-4. Compute angular distance from the residual cosine values.
-5. Project that complete distance matrix to two dimensions with deterministic
-   classical MDS.
+3. Use the complete raw cosine-distance matrix as the layout target. Initialize
+   deterministically with classical MDS, then minimize metric stress with
+   SMACOF. Weight each pair by `1 / max(distance, 0.05)` so the closest pairs
+   shown in the UI receive the greatest local fidelity without dropping any
+   distant pair.
+4. Separately, for sets with at least four items, subtract the set centroid and
+   normalize the residual vectors. This removes the direction shared by the
+   whole set (for example, generic "animal-ness") and exposes within-set facets.
+5. Compute angular distance from those residual values for clustering only.
 6. Build one deterministic average-linkage hierarchy and persist fixed cuts at
    2, 3, and 4 clusters when the node count permits. Three clusters is the
    default display; smaller maps expose only valid cuts.
-7. Persist raw and relative pair values, one shared 2D projection, every
-   cluster variant, member/exemplar summaries, projection stress, and neighbor
-   preservation.
+7. Persist raw, cluster-relative, and layout pair values, one shared 2D
+   projection, every cluster variant, member/exemplar summaries, weighted and
+   unweighted projection stress, and neighbor preservation.
 
-Set-centering deliberately makes the layout relative to the current set.
-Raw cosine values remain available for comparisons that need a stable model
-scale across maps.
+Set-centering deliberately makes cluster membership relative to the current
+set. It does not change layout coordinates. The visible closest-pair list and
+the projection therefore share one raw cosine source of truth.
 
 ## Cluster-reading display
 
-For new semantic snapshots, the browser treats the persisted MDS coordinates
-as the layout source of truth instead of running another force simulation.
+For new semantic snapshots, the browser treats the persisted weighted-SMACOF
+coordinates as the layout source of truth instead of running a force layout.
 Pastel regions wrap the active geometric cluster variant. The creation pipeline
 labels every available 2/3/4 cut in one batched AI request and stores them in
 `meta.cluster_variants`; `meta.clusters` mirrors the default variant for
@@ -68,11 +72,13 @@ once and then fails visibly. The detail toolbar switches variants locally while
 keeping coordinates, distances, edges, the selected anchor overlay, and zoom unchanged. The
 same active explanatory labels appear in the region, legend, popover, and owner
 item list. The renderer accepts only the
-`set_centered_angular_mds_v1` contract. Missing D3, invalid coordinates,
+`raw_cosine_weighted_smacof_v1` contract. Missing D3, invalid coordinates,
 incomplete pair geometry, or a legacy layout model produces an explicit error;
 there is no alternate renderer or force-layout path.
-Migration `maps.0002_delete_legacy_graphs` removes pre-contract maps rather
-than translating them at read time.
+Migration `maps.0008_raw_cosine_weighted_smacof_layout` deterministically
+reprojects the immediately preceding semantic-layout contract from its stored
+embeddings. Migration `maps.0002_delete_legacy_graphs` still removes older
+pre-contract maps that lack complete stored geometry.
 
 ## Anchor lens
 
@@ -91,7 +97,7 @@ deterministic rank overlay is cached by anchor plus immutable version or
 versions that use different embedding models independently re-embed the same
 stored contextual text.
 
-The anchor is an overlay, not an MDS member. It cannot change node coordinates,
+The anchor is an overlay, not a SMACOF member. It cannot change node coordinates,
 pair distances, cluster membership, or cluster labels. The graph therefore
 keeps every node at the same base radius and shows anchor name, color scale, and
 closest ranks in a persistent bar. This avoids presenting anchor closeness as
@@ -245,9 +251,12 @@ prompt outputs should still be sampled in production.
 
 ### Label readability and responsive density
 
-Semantic coordinates must not move to make labels fit. The deterministic
-label solver in `static/maps/label-layout.js` therefore holds all MDS nodes
-fixed and searches candidate text positions around them. At a browser-like 960×640 viewport with a
+Persisted semantic coordinates must not move to make labels fit. Before label
+placement, a deterministic display-only pass separates dot centers that would
+otherwise be closer than the 21-pixel glyph minimum; this affects only already
+overlapping marks and retains each persisted coordinate for inspection. The
+label solver in `static/maps/label-layout.js` then holds the adjusted display
+nodes fixed and searches candidate text positions around them. At a browser-like 960×640 viewport with a
 bold 12-pixel font proxy, the current centered-above rule produces 151
 overlapping label pairs and 225 labels crossing another node across the 16
 winning layouts. The candidate placement reduces both counts to zero with zero
@@ -300,10 +309,16 @@ embedding_input_version
 description_context_version
 distance_metric
 relative_vector_model
+cluster_centering_applied
+cluster_distance_metric
 layout_distance_metric
+layout_weight_model
+layout_weight_distance_floor
 layout_model
 projection_method
+projection_iterations
 projection_stress
+weighted_projection_stress
 neighbor_preservation_at_3
 cluster_method
 cluster_count
