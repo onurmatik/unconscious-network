@@ -47,6 +47,7 @@ from .services import (
     update_map_draft_title,
     update_map_draft_from_seed,
     update_map_draft_from_terms,
+    validate_map_brief,
     version_payload,
 )
 
@@ -84,6 +85,7 @@ class MapGenerationIn(Schema):
 
 class DraftGenerationIn(Schema):
     items: str = ""
+    brief: str = ""
     anchor: str | None = None
     expand: bool = False
 
@@ -183,8 +185,10 @@ def _job_payload(job: MapGenerationJob, request_user) -> dict:
 @api.post("/map-generation-jobs/")
 def start_map_generation(request, payload: MapGenerationIn):
     _require_auth(request)
-    if not payload.seed.strip():
-        raise HttpError(400, "Enter a concept or concept list.")
+    try:
+        seed = validate_map_brief(payload.seed)
+    except GraphInputError as exc:
+        raise HttpError(400, str(exc))
     try:
         reservation = reserve_map_creation(request.user)
     except ProRequiredError as exc:
@@ -195,7 +199,7 @@ def start_map_generation(request, payload: MapGenerationIn):
             owner=request.user,
             operation=MapGenerationJob.OPERATION_CREATE,
             input_payload={
-                "seed": payload.seed,
+                "seed": seed,
                 **({"anchor": payload.anchor} if payload.anchor is not None else {}),
             },
         )
@@ -213,8 +217,14 @@ def start_map_generation(request, payload: MapGenerationIn):
 def start_draft_generation(request, public_id: UUID, payload: DraftGenerationIn):
     _require_auth(request)
     concept_map = _owned_map_or_403(public_id, request.user)
+    brief = payload.brief.strip()
+    if brief and payload.items.strip():
+        raise HttpError(400, "Send either a map brief or an item list, not both.")
     try:
-        parse_concepts(payload.items)
+        if brief:
+            brief = validate_map_brief(brief)
+        else:
+            parse_concepts(payload.items)
     except GraphInputError as exc:
         raise HttpError(400, str(exc))
     if MapGenerationJob.objects.filter(
@@ -227,8 +237,7 @@ def start_draft_generation(request, public_id: UUID, payload: DraftGenerationIn)
         concept_map=concept_map,
         operation=MapGenerationJob.OPERATION_UPDATE,
         input_payload={
-            "items": payload.items,
-            "expand": payload.expand,
+            **({"brief": brief} if brief else {"items": payload.items, "expand": payload.expand}),
             **({"anchor": payload.anchor} if payload.anchor is not None else {}),
         },
     )

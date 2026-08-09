@@ -185,6 +185,32 @@ def clean_description(value: str) -> str:
     return display_label(value)[:240]
 
 
+MAP_BRIEF_LAYOUT_PATTERNS = (
+    r"\b(?:move|bring|put|place|position)\b.{0,80}\b(?:closer|nearer|farther|further|apart|left|right|up|down|above|below)\b",
+    r"\b(?:make|keep)\b.{0,80}\b(?:closer|nearer|farther|further|apart)\b",
+    r"\b(?:should|must|need(?:s)?\s+to)\s+be\s+(?:closer|nearer|farther|further|apart)\b",
+    r"\b(?:too\s+far|too\s+close|reposition|rearrange)\b",
+    r"\b(?:yakınlaştır|uzaklaştır|yaklaştır|konumlandır|yeniden\s+konumlandır)\w*\b",
+    r"\bdaha\s+(?:yakın|uzak)\s+(?:olsun|olmalı|yap|yapalım|getir)\w*\b",
+    r"\b(?:uzak|yakın)\s+olmuş\b",
+    r"\b(?:yan\s+yana|birbirine\s+yakın)\s+(?:olsun|olmalı|yap|yapalım|getir)\w*\b",
+)
+
+
+def validate_map_brief(brief: str) -> str:
+    brief = (brief or "").strip()
+    if not brief:
+        raise GraphInputError("Describe what this map should cover.")
+    normalized = " ".join(brief.casefold().split())
+    if any(re.search(pattern, normalized, flags=re.IGNORECASE) for pattern in MAP_BRIEF_LAYOUT_PATTERNS):
+        raise GraphInputError(
+            "Map briefs define what the map covers. Positions are calculated from semantic similarity, so "
+            "layout instructions such as ‘move closer’ are not supported. Edit the item list or rewrite the "
+            "brief around the intended concepts."
+        )
+    return brief
+
+
 def parse_concepts(raw_input: str) -> list[ConceptTerm]:
     concepts = _parse_concept_parts(raw_input, source_type=ConceptNode.SOURCE_USER)
 
@@ -2558,10 +2584,12 @@ def create_map_draft_from_seed(
     anchor: str | None = "",
     progress_callback: ProgressCallback | None = None,
 ) -> ConceptMap:
+    seed = validate_map_brief(seed)
     draft = generate_seed_draft(seed, anchor="", progress_callback=progress_callback)
     concept_map = ConceptMap.objects.create(
         owner=owner,
         draft_title=draft["title"],
+        draft_brief=seed,
         draft_raw_input=draft["raw_input"],
         draft_expand=draft["expand"],
         draft_model_metadata=draft["model_metadata"],
@@ -2583,6 +2611,7 @@ def generate_seed_draft(
     client: Any | None = None,
     progress_callback: ProgressCallback | None = None,
 ) -> dict[str, Any]:
+    seed = validate_map_brief(seed)
     openai_client = client or _openai_client()
     _report_progress(progress_callback, 12, "Interpreting the map seed with AI...")
     interpretation = interpret_seed(seed, client=openai_client)
@@ -2677,9 +2706,17 @@ def create_map_draft_from_sets(
 
 
 @transaction.atomic
-def update_map_draft_from_seed(concept_map: ConceptMap, *, seed: str, anchor: str | None = None) -> ConceptMap:
-    draft = generate_seed_draft(seed, anchor="")
+def update_map_draft_from_seed(
+    concept_map: ConceptMap,
+    *,
+    seed: str,
+    anchor: str | None = None,
+    progress_callback: ProgressCallback | None = None,
+) -> ConceptMap:
+    seed = validate_map_brief(seed)
+    draft = generate_seed_draft(seed, anchor="", progress_callback=progress_callback)
     concept_map.draft_title = draft["title"]
+    concept_map.draft_brief = seed
     concept_map.draft_raw_input = draft["raw_input"]
     concept_map.draft_expand = draft["expand"]
     concept_map.draft_model_metadata = draft["model_metadata"]
@@ -2690,6 +2727,7 @@ def update_map_draft_from_seed(concept_map: ConceptMap, *, seed: str, anchor: st
     concept_map.save(
         update_fields=[
             "draft_title",
+            "draft_brief",
             "draft_raw_input",
             "draft_expand",
             "draft_model_metadata",
@@ -3104,6 +3142,7 @@ def publish_map(concept_map: ConceptMap) -> ConceptMapVersion:
         concept_map=concept_map,
         version_number=next_number,
         title=concept_map.draft_title or DEFAULT_TITLE,
+        brief=concept_map.draft_brief,
         raw_input=concept_map.draft_raw_input,
         expand=concept_map.draft_expand,
         model_metadata=model_metadata,
@@ -3205,6 +3244,7 @@ def fork_version(version: ConceptMapVersion, owner) -> ConceptMap:
         owner=owner,
         forked_from_version=version,
         draft_title=title[:180],
+        draft_brief=version.brief,
         draft_raw_input=version.raw_input,
         draft_expand=version.expand,
         draft_model_metadata=model_metadata,
@@ -3267,6 +3307,7 @@ def draft_payload(concept_map: ConceptMap, request_user=None) -> dict[str, Any]:
     return {
         "public_id": str(concept_map.public_id),
         "title": concept_map.draft_title or DEFAULT_TITLE,
+        "brief": concept_map.draft_brief if is_owner else "",
         "owner": _owner_payload(concept_map.owner),
         "is_owner": is_owner,
         "has_unpublished_changes": concept_map.has_unpublished_changes,

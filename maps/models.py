@@ -26,6 +26,7 @@ class ConceptMap(models.Model):
         related_name="+",
     )
     draft_title = models.CharField(max_length=180, blank=True)
+    draft_brief = models.TextField(blank=True)
     draft_raw_input = models.TextField(blank=True)
     draft_expand = models.BooleanField(default=False)
     draft_model_metadata = models.JSONField(default=dict, blank=True)
@@ -147,6 +148,7 @@ class ConceptMapVersion(models.Model):
     concept_map = models.ForeignKey(ConceptMap, on_delete=models.CASCADE, related_name="versions")
     version_number = models.PositiveIntegerField()
     title = models.CharField(max_length=180)
+    brief = models.TextField(blank=True)
     raw_input = models.TextField()
     expand = models.BooleanField(default=False)
     model_metadata = models.JSONField(default=dict, blank=True)

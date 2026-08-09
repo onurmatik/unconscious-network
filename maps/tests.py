@@ -63,8 +63,10 @@ from .services import (
     strict_graph_json_payload,
     terms_from_element_payload,
     update_map_draft,
+    update_map_draft_from_seed,
     update_map_draft_title,
     update_map_draft_from_terms,
+    validate_map_brief,
 )
 
 
@@ -1190,12 +1192,48 @@ class GraphServiceTests(TestCase):
         concept_map = create_map_draft_from_seed(owner, seed="pet animals")
 
         self.assertEqual(concept_map.draft_title, "Pet Animal Field")
+        self.assertEqual(concept_map.draft_brief, "pet animals")
         self.assertEqual(concept_map.draft_model_metadata["input_mode"], "single_concept")
         self.assertEqual(
             {record["source_type"] for record in concept_map.draft_node_records},
             {"ai_expanded"},
         )
         self.assertEqual(concept_map.draft_graph_json["meta"]["node_count"], 3)
+
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_item_edits_preserve_brief_and_brief_regeneration_replaces_it(self, _client):
+        owner = User.objects.create_user(username="brief-owner", password="test-pass")
+        concept_map = create_map_draft_from_seed(owner, seed="pet animals")
+
+        update_map_draft_from_terms(
+            concept_map,
+            terms=parse_concepts("cat\ndog\nhamster"),
+            relationship_mode="balanced",
+        )
+        concept_map.refresh_from_db()
+        self.assertEqual(concept_map.draft_brief, "pet animals")
+
+        update_map_draft_from_seed(concept_map, seed="freedom")
+        concept_map.refresh_from_db()
+        self.assertEqual(concept_map.draft_brief, "freedom")
+        self.assertEqual(
+            [node["label"] for node in concept_map.draft_graph_json["nodes"]],
+            ["liberty", "revolution", "law"],
+        )
+
+    def test_map_brief_rejects_direct_layout_commands(self):
+        self.assertEqual(
+            validate_map_brief("Prominent religions and belief systems; list each by name."),
+            "Prominent religions and belief systems; list each by name.",
+        )
+        for brief in (
+            "These two are too far apart; move them closer.",
+            "Şunlar uzak olmuş, daha yakın olsun.",
+            "Cat ile dog düğümlerini yakınlaştır.",
+        ):
+            with self.subTest(brief=brief):
+                with self.assertRaisesRegex(GraphInputError, "Positions are calculated"):
+                    validate_map_brief(brief)
 
     @patch("maps.services._openai_client", return_value=SeedOpenAI())
     def test_regenerate_draft_from_edited_elements(self, _client):
@@ -1373,6 +1411,16 @@ class PublishVersioningTests(TestCase):
             version.graph_json["meta"]["default_cluster_count"],
         )
 
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_publish_and_fork_preserve_map_brief(self, _client):
+        concept_map = create_map_draft_from_seed(self.owner, seed="pet animals")
+
+        version = publish_map(concept_map)
+        forked = fork_version(version, self.other)
+
+        self.assertEqual(version.brief, "pet animals")
+        self.assertEqual(forked.draft_brief, "pet animals")
+
     @patch("maps.services._openai_client", return_value=FakeOpenAI())
     def test_publish_fork_and_remove_preserve_multi_set_metadata(self, _client):
         concept_map = create_map_draft_from_sets(
@@ -1488,6 +1536,31 @@ class MapApiTests(TestCase):
         self.assertNotIn("anchor", concept_map.draft_model_metadata)
         self.assertEqual(concept_map.anchors.get().label, "freedom")
 
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_generation_worker_regenerates_existing_draft_from_brief(self, _client):
+        concept_map = create_map_draft_from_seed(self.owner, seed="pet animals")
+        job = MapGenerationJob.objects.create(
+            owner=self.owner,
+            concept_map=concept_map,
+            operation=MapGenerationJob.OPERATION_UPDATE,
+            input_payload={"brief": "freedom"},
+        )
+
+        run_map_generation_job(job.id)
+
+        job.refresh_from_db()
+        concept_map.refresh_from_db()
+        self.assertEqual(job.status, MapGenerationJob.STATUS_SUCCEEDED)
+        self.assertEqual(concept_map.draft_brief, "freedom")
+        self.assertEqual(
+            [node["label"] for node in concept_map.draft_graph_json["nodes"]],
+            ["liberty", "revolution", "law"],
+        )
+
+        self.client.force_login(self.owner)
+        payload = self.client.get(f"/api/map-generation-jobs/{job.id}/").json()
+        self.assertEqual(payload["result"]["brief"], "freedom")
+
     @patch("maps.api.enqueue_map_generation_job")
     @patch("maps.services._openai_client", return_value=SeedOpenAI())
     def test_draft_generation_job_is_owner_scoped(self, _client, enqueue_job):
@@ -1508,6 +1581,45 @@ class MapApiTests(TestCase):
         self.client.force_login(self.other)
         forbidden = self.client.get(f"/api/map-generation-jobs/{job.id}/")
         self.assertEqual(forbidden.status_code, 403)
+
+    @patch("maps.api.enqueue_map_generation_job")
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_draft_generation_job_accepts_map_brief(self, _client, enqueue_job):
+        concept_map = create_map_draft_from_seed(self.owner, seed="pet animals")
+        self.client.force_login(self.owner)
+
+        response = self.client.post(
+            f"/api/maps/{concept_map.public_id}/draft/generation-jobs/",
+            data={"brief": "freedom"},
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 202)
+        job = MapGenerationJob.objects.get(id=response.json()["id"])
+        self.assertEqual(job.input_payload, {"brief": "freedom"})
+        enqueue_job.assert_called_once_with(job.id)
+
+    @patch("maps.api.enqueue_map_generation_job")
+    @patch("maps.services._openai_client", return_value=SeedOpenAI())
+    def test_draft_generation_job_rejects_layout_instruction(self, _client, enqueue_job):
+        concept_map = create_map_draft_from_seed(self.owner, seed="pet animals")
+        self.client.force_login(self.owner)
+
+        response = self.client.post(
+            f"/api/maps/{concept_map.public_id}/draft/generation-jobs/",
+            data={"brief": "Şunlar uzak olmuş, daha yakın olsun."},
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Positions are calculated", response.json()["detail"])
+        self.assertFalse(
+            MapGenerationJob.objects.filter(
+                concept_map=concept_map,
+                operation=MapGenerationJob.OPERATION_UPDATE,
+            ).exists()
+        )
+        enqueue_job.assert_not_called()
 
     @patch("maps.services._openai_client", return_value=FakeOpenAI())
     def test_create_publish_fetch_list_and_fork(self, _client):
@@ -2513,6 +2625,10 @@ class TemplateSmokeTests(TestCase):
         self.assertContains(response, "Draft Items")
         self.assertContains(response, "Manage items")
         self.assertContains(response, "Revision tools")
+        self.assertContains(response, "Edit map brief")
+        self.assertContains(response, "What should this map cover?")
+        self.assertContains(response, "Regenerate from brief")
+        self.assertContains(response, "layout commands such as “move closer” are not applied")
         self.assertContains(response, "Add item")
         self.assertContains(response, "Manage anchors")
         self.assertNotContains(response, "Modify clusters")
@@ -2531,8 +2647,12 @@ class TemplateSmokeTests(TestCase):
         self.assertContains(response, 'name="items_text"')
         self.assertContains(response, 'value="remove_element"')
         self.assertContains(response, 'data-open-items-modal')
+        self.assertContains(response, 'data-open-brief-modal')
         self.assertNotContains(response, 'data-open-set-modal')
         self.assertContains(response, 'data-items-modal')
+        self.assertContains(response, 'data-brief-modal')
+        self.assertContains(response, 'data-brief-form')
+        self.assertContains(response, 'name="brief"')
         self.assertNotContains(response, 'data-clusters-modal')
         self.assertNotContains(response, 'data-clusters-form')
         self.assertNotContains(response, 'data-cluster-count-input')
@@ -2650,6 +2770,7 @@ class TemplateSmokeTests(TestCase):
         response = self.client.get(reverse("maps:detail", args=[concept_map.public_id]))
 
         self.assertContains(response, 'data-node-popover')
+        self.assertContains(response, '>cat, dog, fish</textarea>')
         self.assertContains(response, "small domesticated feline")
         self.assertContains(response, 'data-anchor-suggestions')
         self.assertContains(response, 'data-anchor-suggestion="domestication"')

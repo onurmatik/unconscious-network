@@ -14,6 +14,7 @@ from .services import (
     create_map_draft_from_seed,
     normalize_relationship_mode,
     parse_concepts,
+    update_map_draft_from_seed,
     update_map_draft_from_terms,
 )
 
@@ -65,16 +66,24 @@ def run_map_generation_job(job_id: UUID) -> None:
                 progress_callback=progress_callback,
             )
         elif job.operation == MapGenerationJob.OPERATION_UPDATE and job.concept_map_id:
-            concept_map = update_map_draft_from_terms(
-                job.concept_map,
-                terms=parse_concepts(str(job.input_payload.get("items") or "")),
-                relationship_mode=normalize_relationship_mode(
-                    job.concept_map.draft_model_metadata.get("relationship_mode")
-                ),
-                expand_with_ai=bool(job.input_payload.get("expand")),
-                anchor=job.input_payload.get("anchor") if "anchor" in job.input_payload else None,
-                progress_callback=progress_callback,
-            )
+            if "brief" in job.input_payload:
+                concept_map = update_map_draft_from_seed(
+                    job.concept_map,
+                    seed=str(job.input_payload.get("brief") or ""),
+                    anchor=job.input_payload.get("anchor") if "anchor" in job.input_payload else None,
+                    progress_callback=progress_callback,
+                )
+            else:
+                concept_map = update_map_draft_from_terms(
+                    job.concept_map,
+                    terms=parse_concepts(str(job.input_payload.get("items") or "")),
+                    relationship_mode=normalize_relationship_mode(
+                        job.concept_map.draft_model_metadata.get("relationship_mode")
+                    ),
+                    expand_with_ai=bool(job.input_payload.get("expand")),
+                    anchor=job.input_payload.get("anchor") if "anchor" in job.input_payload else None,
+                    progress_callback=progress_callback,
+                )
         else:
             raise GraphInputError("This map generation job is invalid.")
 

@@ -85,3 +85,67 @@ class DeletePreContractMapsMigrationTests(TransactionTestCase):
         self.assertEqual(ConceptMap.objects.count(), 0)
         self.assertEqual(ConceptMapVersion.objects.count(), 0)
         self.assertEqual(MapOfDaySelection.objects.count(), 0)
+
+
+class MapBriefMigrationTests(TransactionTestCase):
+    migrate_from = ("maps", "0006_mapanchor_mapanchorevaluation_and_more")
+    migrate_to = ("maps", "0007_map_briefs")
+
+    def setUp(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate([self.migrate_from])
+        old_apps = executor.loader.project_state([self.migrate_from]).apps
+        self._map_id, self._version_id = self._seed_old_state(old_apps)
+
+        executor = MigrationExecutor(connection)
+        executor.migrate([self.migrate_to])
+        self.apps = executor.loader.project_state([self.migrate_to]).apps
+
+    def tearDown(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
+        super().tearDown()
+
+    def _seed_old_state(self, apps):
+        User = apps.get_model("auth", "User")
+        ConceptMap = apps.get_model("maps", "ConceptMap")
+        ConceptMapVersion = apps.get_model("maps", "ConceptMapVersion")
+        MapGenerationJob = apps.get_model("maps", "MapGenerationJob")
+
+        owner = User.objects.create(username="brief-migration-owner")
+        concept_map = ConceptMap.objects.create(
+            owner=owner,
+            draft_title="Religions",
+            draft_raw_input="broken item one\nbroken item two",
+            draft_model_metadata={"generation_source": "draft_sidebar"},
+            draft_node_records=[],
+            draft_edge_records=[],
+        )
+        version = ConceptMapVersion.objects.create(
+            concept_map=concept_map,
+            version_number=1,
+            title="Religions",
+            raw_input="religions and belief systems",
+            model_metadata={"generation_source": "ai_seed"},
+            graph_json={},
+        )
+        concept_map.latest_published_version = version
+        concept_map.save(update_fields=["latest_published_version"])
+        MapGenerationJob.objects.create(
+            owner=owner,
+            concept_map=concept_map,
+            operation="create",
+            status="succeeded",
+            input_payload={"seed": "original religions brief"},
+        )
+        return concept_map.pk, version.pk
+
+    def test_briefs_are_backfilled_from_creation_job_and_seed_version(self):
+        ConceptMap = self.apps.get_model("maps", "ConceptMap")
+        ConceptMapVersion = self.apps.get_model("maps", "ConceptMapVersion")
+
+        concept_map = ConceptMap.objects.get(pk=self._map_id)
+        version = ConceptMapVersion.objects.get(pk=self._version_id)
+
+        self.assertEqual(concept_map.draft_brief, "original religions brief")
+        self.assertEqual(version.brief, "religions and belief systems")

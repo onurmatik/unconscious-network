@@ -123,6 +123,10 @@
             <div>
               <p class="mb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-ink/40">Revision tools</p>
               <div class="grid gap-2">
+                <button class="inline-flex w-full items-center gap-2.5 rounded border border-ink/15 bg-white px-3 py-2 text-xs font-medium text-ink/80 hover:border-ink/35" type="button" data-open-brief-modal>
+                  <i data-lucide="message-square-text" class="text-ink/40"></i>
+                  Edit map brief
+                </button>
                 <button class="inline-flex w-full items-center gap-2.5 rounded border border-ink/15 bg-white px-3 py-2 text-xs font-medium text-ink/80 hover:border-ink/35" type="button" data-open-items-modal data-items-modal-mode="add">
                   <i data-lucide="plus" class="text-ink/40"></i>
                   Add item
@@ -180,9 +184,9 @@
                 <p class="mt-2 text-xs text-ink/50">The new item will be embedded and the map will be regenerated.</p>
               </div>
               <div data-manage-items-section>
-                <label class="sr-only" for="items_text">Items</label>
+                <label class="mb-2 block text-sm font-medium text-ink/70" for="items_text">Map items</label>
                 <textarea id="items_text" name="items_text" rows="13" class="max-h-[48vh] w-full resize-y rounded border border-ink/15 bg-white px-3 py-2 text-sm leading-6 outline-none focus:border-moss" placeholder="cat&#10;dog&#10;fish">{{ draft_items_text }}</textarea>
-                <p class="mt-2 text-xs text-ink/50">Use one item per line, or separate items with commas.</p>
+                <p class="mt-2 text-xs text-ink/50">Each line becomes one node. This field does not interpret AI instructions.</p>
               </div>
               <p class="hidden rounded border px-3 py-2 text-sm" data-modal-status></p>
 
@@ -220,6 +224,59 @@
         </div>
       </div>
 
+      <div class="fixed inset-0 z-[60] hidden" data-brief-modal aria-hidden="true">
+        <button class="absolute inset-0 h-full w-full cursor-default bg-ink/40 backdrop-blur-sm" type="button" data-close-brief-modal aria-label="Close map brief editor"></button>
+        <div class="relative flex min-h-full items-end justify-center p-4 sm:items-center">
+          <section class="w-full max-w-xl rounded border border-ink/10 bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="brief-modal-title" tabindex="-1">
+            <div class="flex items-start justify-between gap-4 border-b border-ink/10 px-5 py-4">
+              <div>
+                <p class="text-sm font-medium uppercase tracking-[0.18em] text-cobalt">Generation source</p>
+                <h3 id="brief-modal-title" class="mt-1 text-2xl font-semibold">Edit map brief</h3>
+                <p class="mt-1 text-xs text-ink/50">The brief defines the scope and kinds of concepts to include in this map.</p>
+              </div>
+              <button class="grid h-9 w-9 shrink-0 place-items-center rounded border border-ink/10 bg-white text-ink/55 hover:border-ink/30 hover:text-ink disabled:cursor-not-allowed disabled:opacity-35" type="button" data-close-brief-modal aria-label="Close map brief editor">
+                <i data-lucide="x"></i>
+              </button>
+            </div>
+
+            <form class="space-y-4 px-5 py-5" data-brief-form>
+              <div>
+                <label class="mb-2 block text-sm font-medium text-ink/70" for="map_brief">What should this map cover?</label>
+                <textarea id="map_brief" name="brief" rows="6" required class="max-h-[48vh] w-full resize-y rounded border border-ink/15 bg-white px-3 py-2 text-sm leading-6 outline-none focus:border-moss" placeholder="Prominent religions and belief systems; be specific and list each one by name.">{{ draft_brief }}</textarea>
+                <div class="mt-3 rounded border border-amber-200/60 bg-amber-50 px-3 py-2.5 text-xs leading-5 text-amber-800">
+                  This recreates the entire item set. Positions are calculated from semantic similarity; layout commands such as “move closer” are not applied.
+                </div>
+              </div>
+              <p class="hidden rounded border px-3 py-2 text-sm" data-brief-modal-status></p>
+
+              <div class="hidden rounded border border-ink/10 bg-white p-3" data-brief-generation-progress data-generation-complete-detail="Applying the generated draft to the editor..." role="status" aria-live="polite">
+                <div class="flex items-center justify-between gap-4">
+                  <div class="flex min-w-0 items-center gap-2.5">
+                    <i data-lucide="loader-circle" data-generation-icon class="shrink-0 animate-spin text-moss motion-reduce:animate-none"></i>
+                    <span class="truncate text-xs font-semibold text-ink" data-generation-message>Waiting to start...</span>
+                  </div>
+                  <span class="shrink-0 text-[10px] font-bold tracking-wider text-ink/45" data-generation-percent>0%</span>
+                </div>
+                <div class="mt-2 h-1 w-full overflow-hidden rounded-full bg-ink/10" data-generation-track role="progressbar" aria-label="Map generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                  <div class="h-full bg-moss transition-[width] duration-300 motion-reduce:transition-none" data-generation-bar style="width: 0%"></div>
+                </div>
+                <p class="mt-2 text-xs text-ink/55" data-generation-detail>You can keep this page open while the AI and geometry steps run.</p>
+              </div>
+
+              <div class="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <button class="inline-flex items-center justify-center gap-2 rounded border border-ink/15 bg-white px-4 py-2 text-sm font-medium hover:border-ink/35 disabled:cursor-not-allowed disabled:opacity-50" type="button" data-close-brief-modal>
+                  Cancel
+                </button>
+                <button class="inline-flex items-center justify-center gap-2 rounded bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-ink/90 disabled:cursor-not-allowed disabled:opacity-50" type="submit">
+                  <i data-lucide="refresh-cw"></i>
+                  Regenerate from brief
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      </div>
+
       <script>
         window.addEventListener('DOMContentLoaded', () => {
           const editor = document.querySelector('[data-draft-editor]');
@@ -229,6 +286,8 @@
           const itemCount = editor.querySelector('[data-item-count]');
           const itemsForm = editor.querySelector('[data-items-form]');
           const itemsTextarea = editor.querySelector('textarea[name="items_text"]');
+          const briefForm = editor.querySelector('[data-brief-form]');
+          const briefTextarea = editor.querySelector('textarea[name="brief"]');
           const addItemInput = editor.querySelector('[data-add-item-input]');
           const addItemSection = editor.querySelector('[data-add-item-section]');
           const manageItemsSection = editor.querySelector('[data-manage-items-section]');
@@ -237,10 +296,13 @@
           const itemsModalTitle = editor.querySelector('[data-items-modal-title]');
           const itemsModalDescription = editor.querySelector('[data-items-modal-description]');
           const itemsSubmitLabel = editor.querySelector('[data-items-submit-label]');
-          const statuses = editor.querySelectorAll('[data-editor-status], [data-modal-status]');
+          const statuses = editor.querySelectorAll('[data-editor-status], [data-modal-status], [data-brief-modal-status]');
           const itemsModal = editor.querySelector('[data-items-modal]');
+          const briefModal = editor.querySelector('[data-brief-modal]');
           const openItemsModalButtons = editor.querySelectorAll('[data-open-items-modal]');
           const closeItemsModalButtons = editor.querySelectorAll('[data-close-items-modal]');
+          const openBriefModalButton = editor.querySelector('[data-open-brief-modal]');
+          const closeBriefModalButtons = editor.querySelectorAll('[data-close-brief-modal]');
           const titleForm = editor.querySelector('[data-title-form]');
           const titleInput = editor.querySelector('[data-title-input]');
           const titleSave = editor.querySelector('[data-title-save]');
@@ -253,10 +315,12 @@
           const publishForm = editor.querySelector('[data-publish-form]');
           const unpublishedAlert = editor.querySelector('[data-unpublished-alert]');
           const generationProgress = editor.querySelector('[data-generation-progress]');
+          const briefGenerationProgress = editor.querySelector('[data-brief-generation-progress]');
           const draftRevisionData = document.getElementById('draft-revision-data');
           const csrfToken = editor.querySelector('input[name="csrfmiddlewaretoken"]')?.value || getCookie('csrftoken');
           const focusableSelector = 'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
           let currentItemText = itemsTextarea?.value || '';
+          let currentBrief = briefTextarea?.value || '';
           let currentTitle = titleInput?.value || '';
           let currentGraph = JSON.parse(draftRevisionData?.textContent || graphData.textContent);
           let lastFocusedElement = null;
@@ -290,6 +354,13 @@
           function setItemsFormBusy(busy) {
             setBusy(itemsForm, busy);
             closeItemsModalButtons.forEach((button) => {
+              button.disabled = busy;
+            });
+          }
+
+          function setBriefFormBusy(busy) {
+            setBusy(briefForm, busy);
+            closeBriefModalButtons.forEach((button) => {
               button.disabled = busy;
             });
           }
@@ -347,12 +418,12 @@
             addItemSection?.classList.toggle('hidden', !isAdd);
             manageItemsSection?.classList.toggle('hidden', mode !== 'manage');
             expandButton?.classList.toggle('hidden', mode !== 'manage');
-            if (itemsModalKicker) itemsModalKicker.textContent = 'Draft items';
+            if (itemsModalKicker) itemsModalKicker.textContent = 'Map items';
             if (itemsModalTitle) itemsModalTitle.textContent = isAdd ? 'Add item' : 'Manage items';
             if (itemsModalDescription) {
               itemsModalDescription.textContent = isAdd
                 ? 'Add one concept and regenerate the semantic map.'
-                : 'Edit the list, then regenerate the semantic map.';
+                : 'Edit literal node labels, then regenerate the semantic map.';
             }
             if (itemsSubmitLabel) itemsSubmitLabel.textContent = isAdd ? 'Add & regenerate' : 'Save & regenerate';
             editor.querySelectorAll('[data-modal-status]').forEach((status) => status.classList.add('hidden'));
@@ -376,6 +447,30 @@
 
           function itemsModalIsOpen() {
             return Boolean(itemsModal && !itemsModal.classList.contains('hidden'));
+          }
+
+          function openBriefModal() {
+            if (!briefModal) return;
+            lastFocusedElement = document.activeElement;
+            if (briefTextarea) briefTextarea.value = currentBrief;
+            editor.querySelectorAll('[data-brief-modal-status]').forEach((status) => status.classList.add('hidden'));
+            briefModal.classList.remove('hidden');
+            briefModal.setAttribute('aria-hidden', 'false');
+            document.body.classList.add('overflow-hidden');
+            requestAnimationFrame(() => briefTextarea?.focus());
+          }
+
+          function closeBriefModal() {
+            if (!briefModal || briefModal.classList.contains('hidden')) return;
+            briefModal.classList.add('hidden');
+            briefModal.setAttribute('aria-hidden', 'true');
+            document.body.classList.remove('overflow-hidden');
+            if (briefTextarea) briefTextarea.value = currentBrief;
+            if (lastFocusedElement?.focus) lastFocusedElement.focus();
+          }
+
+          function briefModalIsOpen() {
+            return Boolean(briefModal && !briefModal.classList.contains('hidden'));
           }
 
           function trapModalFocus(modal, event) {
@@ -435,6 +530,10 @@
             currentItemText = nodes.map((node) => node.label).join('\n');
             if (itemsTextarea) {
               itemsTextarea.value = currentItemText;
+            }
+            if (typeof payload.brief === 'string') {
+              currentBrief = payload.brief;
+              if (briefTextarea) briefTextarea.value = currentBrief;
             }
             document.dispatchEvent(new CustomEvent('anchor:graph-updated', { detail: payload }));
             setUnpublished(payload.has_unpublished_changes !== false);
@@ -554,12 +653,17 @@
           closeItemsModalButtons.forEach((button) => {
             button.addEventListener('click', closeItemsModal);
           });
+          openBriefModalButton?.addEventListener('click', openBriefModal);
+          closeBriefModalButtons.forEach((button) => {
+            button.addEventListener('click', closeBriefModal);
+          });
           document.addEventListener('keydown', (event) => {
-            const openModal = itemsModalIsOpen() ? itemsModal : null;
+            const openModal = itemsModalIsOpen() ? itemsModal : briefModalIsOpen() ? briefModal : null;
             if (!openModal) return;
             if (event.key === 'Escape') {
               event.preventDefault();
-              closeItemsModal();
+              if (itemsModalIsOpen()) closeItemsModal();
+              else closeBriefModal();
             } else if (event.key === 'Tab') {
               trapModalFocus(openModal, event);
             }
@@ -642,6 +746,43 @@
                 setStatus(error.message, 'error');
               } finally {
                 setItemsFormBusy(false);
+              }
+            });
+          }
+
+          if (briefForm) {
+            briefForm.addEventListener('submit', async (event) => {
+              event.preventDefault();
+              const brief = briefTextarea?.value.trim() || '';
+              if (!brief) {
+                setStatus('Describe what this map should cover.', 'error');
+                briefTextarea?.focus();
+                return;
+              }
+              const startingMessage = 'Starting regeneration from map brief...';
+              setStatus(startingMessage);
+              setBriefFormBusy(true);
+              try {
+                window.MapGeneration.updateProgress(briefGenerationProgress, {
+                  progress: 0,
+                  message: startingMessage,
+                });
+                const job = await window.MapGeneration.requestJson(editor.dataset.draftGenerationUrl, {
+                  method: 'POST',
+                  body: JSON.stringify({ brief }),
+                });
+                const completed = await window.MapGeneration.waitForJob(
+                  job,
+                  (state) => window.MapGeneration.updateProgress(briefGenerationProgress, state),
+                );
+                applyDraft(completed.result);
+                setStatus('Draft regenerated from map brief.', 'success');
+                closeBriefModal();
+              } catch (error) {
+                window.MapGeneration.showProgressError(briefGenerationProgress, error.message);
+                setStatus(error.message, 'error');
+              } finally {
+                setBriefFormBusy(false);
               }
             });
           }
