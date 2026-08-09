@@ -415,20 +415,30 @@ def resolve_embedding_config() -> EmbeddingRuntimeConfig:
     )
 
 
-def interpret_seed(seed: str, client: Any | None = None) -> SeedInterpretation:
+def interpret_seed(
+    seed: str,
+    client: Any | None = None,
+    *,
+    treat_as_brief: bool = False,
+) -> SeedInterpretation:
     seed = (seed or "").strip()
     if not seed:
         raise GraphInputError("Describe a set or enter at least two concepts.")
 
-    inferred_input_mode = INPUT_MODE_CONCEPT_LIST if _seed_looks_like_list(seed) else INPUT_MODE_SINGLE_CONCEPT
-    fixed_seed_terms = parse_concepts(seed) if inferred_input_mode == INPUT_MODE_CONCEPT_LIST else []
     client = client or _openai_client()
     response = client.responses.create(
         model=getattr(settings, "OPENAI_EXPANSION_MODEL", "gpt-5-mini"),
         instructions=(
             "Interpret a user's map creation input for a contextual semantic network draft. "
-            "If the input is an explicit list, preserve the user's concept labels exactly and provide private "
-            "embedding-helper descriptions. If the input is a single word or phrase, expand it into a contextual "
+            "The input_kind field is authoritative. When input_kind is map_brief, treat the entire seed as one "
+            "set of content requirements, even if it contains commas, semicolons, or newlines. Never split brief "
+            "clauses into element labels. Generate concrete named elements that satisfy the brief, and obey its "
+            "specificity, inclusion, exclusion, and naming requirements. "
+            "When input_kind is auto, classify the seed as either an explicit concept_list or a single_concept "
+            "request. If it is an explicit list, preserve the number, order, and semantic identity of every item; "
+            "do not add, remove, merge, or reinterpret items. You may normalize whitespace, punctuation, and "
+            "display casing so labels are consistent, and provide private embedding-helper descriptions. If the "
+            "input is a single word, phrase, or descriptive request, expand it into a contextual "
             "hybrid field that combines etymological, semantic, contrastive, cultural-historical, and symbolic "
             f"associations. Generate about {DEFAULT_SET_ELEMENT_COUNT} concrete elements for a single concept. "
             "Choose the best relationship_mode from clustered, balanced, or broad. "
@@ -441,7 +451,7 @@ def interpret_seed(seed: str, client: Any | None = None) -> SeedInterpretation:
         input=json.dumps(
             {
                 "seed": seed,
-                "input_mode": inferred_input_mode,
+                "input_kind": "map_brief" if treat_as_brief else "auto",
                 "target_set_element_count": DEFAULT_SET_ELEMENT_COUNT,
                 "min_elements": MIN_CONCEPTS,
                 "max_elements": MAX_FINAL_CONCEPTS,
@@ -476,7 +486,6 @@ def interpret_seed(seed: str, client: Any | None = None) -> SeedInterpretation:
                         "elements": {
                             **_concept_array_schema(
                                 include_relation_type=True,
-                                exact_count=len(fixed_seed_terms) if fixed_seed_terms else None,
                             ),
                         },
                     },
@@ -488,21 +497,19 @@ def interpret_seed(seed: str, client: Any | None = None) -> SeedInterpretation:
     if not isinstance(payload, dict):
         payload = {}
 
-    input_mode = str(payload.get("input_mode") or inferred_input_mode)
-    input_mode = INPUT_MODE_CONCEPT_LIST if input_mode == INPUT_MODE_CONCEPT_LIST else inferred_input_mode
+    input_mode = str(payload.get("input_mode") or INPUT_MODE_SINGLE_CONCEPT)
+    input_mode = (
+        INPUT_MODE_CONCEPT_LIST
+        if input_mode == INPUT_MODE_CONCEPT_LIST and not treat_as_brief
+        else INPUT_MODE_SINGLE_CONCEPT
+    )
     entries = _coerce_entry_list(payload.get("elements") or payload.get("concepts") or [])
-    if inferred_input_mode == INPUT_MODE_CONCEPT_LIST:
-        input_mode = INPUT_MODE_CONCEPT_LIST
-        terms = _terms_from_seed_list(seed, entries)
-    else:
-        input_mode = INPUT_MODE_SINGLE_CONCEPT
-        terms = _terms_from_entries(entries, source_type=ConceptNode.SOURCE_AI_EXPANDED)
-        if len(terms) < MIN_CONCEPTS:
-            try:
-                terms = _terms_from_seed_list(seed, entries)
-                input_mode = INPUT_MODE_CONCEPT_LIST
-            except GraphInputError:
-                pass
+    source_type = (
+        ConceptNode.SOURCE_USER
+        if input_mode == INPUT_MODE_CONCEPT_LIST
+        else ConceptNode.SOURCE_AI_EXPANDED
+    )
+    terms = _terms_from_entries(entries, source_type=source_type)
 
     validate_term_count(terms)
     if input_mode == INPUT_MODE_CONCEPT_LIST and _missing_description_labels(terms):
@@ -520,23 +527,6 @@ def interpret_seed(seed: str, client: Any | None = None) -> SeedInterpretation:
         relationship_mode=normalize_relationship_mode(str(payload.get("relationship_mode") or "")),
         terms=terms,
     )
-
-
-def _seed_looks_like_list(seed: str) -> bool:
-    return len([part for part in re.split(r"[\n,;]+", seed) if display_label(part)]) >= MIN_CONCEPTS
-
-
-def _terms_from_seed_list(seed: str, entries: list[Any]) -> list[ConceptTerm]:
-    descriptions = _descriptions_from_entries(entries)
-    try:
-        parsed_terms = parse_concepts(seed)
-    except GraphInputError:
-        parsed_terms = _terms_from_entries(entries, source_type=ConceptNode.SOURCE_USER)
-
-    return [
-        replace(term, description=descriptions.get(term.normalized_label, term.description))
-        for term in parsed_terms
-    ]
 
 
 def _terms_from_entries(entries: list[Any], *, source_type: str) -> list[ConceptTerm]:
@@ -754,6 +744,8 @@ def _concept_array_schema(
     schema: dict[str, Any] = {
         "type": "array",
         "items": _concept_schema(include_relation_type=include_relation_type),
+        "minItems": MIN_CONCEPTS,
+        "maxItems": MAX_FINAL_CONCEPTS,
     }
     if exact_count is not None:
         schema["minItems"] = exact_count
@@ -2610,11 +2602,16 @@ def generate_seed_draft(
     anchor: str = "",
     client: Any | None = None,
     progress_callback: ProgressCallback | None = None,
+    treat_as_brief: bool = False,
 ) -> dict[str, Any]:
     seed = validate_map_brief(seed)
     openai_client = client or _openai_client()
     _report_progress(progress_callback, 12, "Interpreting the map seed with AI...")
-    interpretation = interpret_seed(seed, client=openai_client)
+    interpretation = interpret_seed(
+        seed,
+        client=openai_client,
+        treat_as_brief=treat_as_brief,
+    )
     _report_progress(progress_callback, 28, "Preparing concepts for the map...")
     source_input_count = (
         1
@@ -2631,7 +2628,7 @@ def generate_seed_draft(
         expanded_count=expanded_count,
         expansion_model_used=expanded_count > 0,
         input_mode=interpretation.input_mode,
-        generation_source="ai_seed",
+        generation_source="ai_brief" if treat_as_brief else "ai_seed",
         anchor=anchor,
         client=openai_client,
         progress_callback=progress_callback,
@@ -2712,9 +2709,15 @@ def update_map_draft_from_seed(
     seed: str,
     anchor: str | None = None,
     progress_callback: ProgressCallback | None = None,
+    treat_as_brief: bool = False,
 ) -> ConceptMap:
     seed = validate_map_brief(seed)
-    draft = generate_seed_draft(seed, anchor="", progress_callback=progress_callback)
+    draft = generate_seed_draft(
+        seed,
+        anchor="",
+        progress_callback=progress_callback,
+        treat_as_brief=treat_as_brief,
+    )
     concept_map.draft_title = draft["title"]
     concept_map.draft_brief = seed
     concept_map.draft_raw_input = draft["raw_input"]

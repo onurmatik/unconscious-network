@@ -120,6 +120,9 @@ class FakeOpenAI:
             "dog": [0.92, 0.08, 0.0],
             "fish": [0.75, 0.2, 0.05],
             "hamster": [0.88, 0.12, 0.0],
+            "islam": [1.0, 0.0, 0.0],
+            "christianity": [0.85, 0.15, 0.0],
+            "hinduism": [0.0, 1.0, 0.0],
             "freedom": [1.0, 0.0, 0.0],
             "authority": [0.0, 1.0, 0.0],
             "liberty": [0.98, 0.02, 0.0],
@@ -159,6 +162,33 @@ class SeedOpenAI(FakeOpenAI):
 
             if schema_name == "map_seed_interpretation":
                 seed = payload.get("seed", "")
+                if payload.get("input_kind") == "map_brief" and seed.startswith("başlıca dinler"):
+                    return SimpleNamespace(
+                        output_text=json.dumps(
+                            {
+                                "input_mode": "single_concept",
+                                "title": "Major Religions and Belief Systems",
+                                "relationship_mode": "clustered",
+                                "elements": [
+                                    {
+                                        "label": "Islam",
+                                        "description": "monotheistic Abrahamic religion centered on the Quran",
+                                        "relation_type": "cultural_historical",
+                                    },
+                                    {
+                                        "label": "Christianity",
+                                        "description": "monotheistic Abrahamic religion centered on Jesus Christ",
+                                        "relation_type": "cultural_historical",
+                                    },
+                                    {
+                                        "label": "Hinduism",
+                                        "description": "diverse Indian religious traditions and philosophies",
+                                        "relation_type": "cultural_historical",
+                                    },
+                                ],
+                            }
+                        )
+                    )
                 if seed == "freedom":
                     return SimpleNamespace(
                         output_text=json.dumps(
@@ -197,6 +227,38 @@ class SeedOpenAI(FakeOpenAI):
                                     {"label": "cat", "description": "small domesticated feline", "relation_type": "semantic_neighbor"},
                                     {"label": "dog", "description": "domesticated canine companion", "relation_type": "semantic_neighbor"},
                                     {"label": "fish", "description": "aquatic companion animal", "relation_type": "semantic_neighbor"},
+                                ],
+                            }
+                        )
+                    )
+                if seed == "memory\ndream\ncity\nritual":
+                    return SimpleNamespace(
+                        output_text=json.dumps(
+                            {
+                                "input_mode": "concept_list",
+                                "title": "Memory, Dream, City, and Ritual",
+                                "relationship_mode": "broad",
+                                "elements": [
+                                    {
+                                        "label": "memory",
+                                        "description": "the retention and recall of past experience",
+                                        "relation_type": "semantic_neighbor",
+                                    },
+                                    {
+                                        "label": "dream",
+                                        "description": "imagery and experience arising during sleep",
+                                        "relation_type": "semantic_neighbor",
+                                    },
+                                    {
+                                        "label": "city",
+                                        "description": "a dense and organized human settlement",
+                                        "relation_type": "semantic_neighbor",
+                                    },
+                                    {
+                                        "label": "ritual",
+                                        "description": "a repeated symbolic or ceremonial practice",
+                                        "relation_type": "semantic_neighbor",
+                                    },
                                 ],
                             }
                         )
@@ -1089,16 +1151,20 @@ class GraphServiceTests(TestCase):
         self.assertEqual(concept_map.draft_node_records[2]["projection_metadata"]["set_label"], "Anchors")
 
     @patch("maps.services._openai_client", return_value=SeedOpenAI())
-    def test_seed_list_interpretation_preserves_labels_and_ai_metadata(self, _client):
+    def test_seed_list_uses_ai_classification_and_normalized_labels(self, _client):
         owner = User.objects.create_user(username="seed-owner", password="test-pass")
 
-        concept_map = create_map_draft_from_seed(owner, seed="cat, dog, fish")
+        concept_map = create_map_draft_from_seed(owner, seed="cat, DOG, fish")
 
         labels = [record["label"] for record in concept_map.draft_node_records]
         self.assertEqual(labels, ["cat", "dog", "fish"])
         self.assertEqual(concept_map.draft_title, "Pet Companions")
         self.assertEqual(concept_map.draft_model_metadata["input_mode"], "concept_list")
         self.assertEqual(concept_map.draft_model_metadata["relationship_mode"], "broad")
+        self.assertEqual(
+            {record["source_type"] for record in concept_map.draft_node_records},
+            {"user"},
+        )
         self.assertEqual(
             concept_map.draft_model_metadata["description_context_version"],
             "semantic_neighborhood_single_sense_v2",
@@ -1121,9 +1187,9 @@ class GraphServiceTests(TestCase):
                                 "title": "Pet Animals",
                                 "relationship_mode": "clustered",
                                 "elements": [
-                                    {"label": "cat", "description": "pet mammal; feline", "relation_type": "semantic_neighbor"},
-                                    {"label": "dog", "description": "", "relation_type": "semantic_neighbor"},
-                                    {"label": "fish", "description": "aquatic pet; fish", "relation_type": "semantic_neighbor"},
+                                    {"label": "Cat", "description": "pet mammal; feline", "relation_type": "semantic_neighbor"},
+                                    {"label": "Dog", "description": "", "relation_type": "semantic_neighbor"},
+                                    {"label": "Fish", "description": "aquatic pet; fish", "relation_type": "semantic_neighbor"},
                                 ],
                             }
                         )
@@ -1133,17 +1199,18 @@ class GraphServiceTests(TestCase):
                         {
                             "title": "Pet Animals",
                             "elements": [
-                                {"label": "cat", "description": "pet mammal; feline"},
-                                {"label": "dog", "description": "pet mammal; canine"},
-                                {"label": "fish", "description": "aquatic pet; fish"},
+                                {"label": "Cat", "description": "pet mammal; feline"},
+                                {"label": "Dog", "description": "pet mammal; canine"},
+                                {"label": "Fish", "description": "aquatic pet; fish"},
                             ],
                         }
                     )
                 )
 
         responses = Responses()
-        result = interpret_seed("cat, dog, fish", client=SimpleNamespace(responses=responses))
+        result = interpret_seed("cat, DOG, fish", client=SimpleNamespace(responses=responses))
 
+        self.assertEqual([term.label for term in result.terms], ["Cat", "Dog", "Fish"])
         self.assertEqual(
             [term.description for term in result.terms],
             ["pet mammal; feline", "pet mammal; canine", "aquatic pet; fish"],
@@ -1152,9 +1219,12 @@ class GraphServiceTests(TestCase):
             [call["text"]["format"]["name"] for call in responses.calls],
             ["map_seed_interpretation", "draft_element_descriptions"],
         )
+        interpretation_request = json.loads(responses.calls[0]["input"])
+        self.assertEqual(interpretation_request["input_kind"], "auto")
+        self.assertNotIn("input_mode", interpretation_request)
         elements_schema = responses.calls[0]["text"]["format"]["schema"]["properties"]["elements"]
-        self.assertEqual(elements_schema["minItems"], 3)
-        self.assertEqual(elements_schema["maxItems"], 3)
+        self.assertEqual(elements_schema["minItems"], 2)
+        self.assertEqual(elements_schema["maxItems"], 80)
         self.assertEqual(elements_schema["items"]["properties"]["description"]["minLength"], 1)
 
     def test_fixed_description_generation_rejects_repeated_incomplete_output(self):
@@ -1539,11 +1609,15 @@ class MapApiTests(TestCase):
     @patch("maps.services._openai_client", return_value=SeedOpenAI())
     def test_generation_worker_regenerates_existing_draft_from_brief(self, _client):
         concept_map = create_map_draft_from_seed(self.owner, seed="pet animals")
+        brief = (
+            "başlıca dinler ve inanç sistemleri; be specific, "
+            "genel grup isimleri değil doğrudan isimleri ile kullan"
+        )
         job = MapGenerationJob.objects.create(
             owner=self.owner,
             concept_map=concept_map,
             operation=MapGenerationJob.OPERATION_UPDATE,
-            input_payload={"brief": "freedom"},
+            input_payload={"brief": brief},
         )
 
         run_map_generation_job(job.id)
@@ -1551,15 +1625,17 @@ class MapApiTests(TestCase):
         job.refresh_from_db()
         concept_map.refresh_from_db()
         self.assertEqual(job.status, MapGenerationJob.STATUS_SUCCEEDED)
-        self.assertEqual(concept_map.draft_brief, "freedom")
+        self.assertEqual(concept_map.draft_brief, brief)
         self.assertEqual(
             [node["label"] for node in concept_map.draft_graph_json["nodes"]],
-            ["liberty", "revolution", "law"],
+            ["Islam", "Christianity", "Hinduism"],
         )
+        self.assertEqual(concept_map.draft_model_metadata["input_mode"], "single_concept")
+        self.assertEqual(concept_map.draft_model_metadata["generation_source"], "ai_brief")
 
         self.client.force_login(self.owner)
         payload = self.client.get(f"/api/map-generation-jobs/{job.id}/").json()
-        self.assertEqual(payload["result"]["brief"], "freedom")
+        self.assertEqual(payload["result"]["brief"], brief)
 
     @patch("maps.api.enqueue_map_generation_job")
     @patch("maps.services._openai_client", return_value=SeedOpenAI())

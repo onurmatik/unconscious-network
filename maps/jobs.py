@@ -72,6 +72,7 @@ def run_map_generation_job(job_id: UUID) -> None:
                     seed=str(job.input_payload.get("brief") or ""),
                     anchor=job.input_payload.get("anchor") if "anchor" in job.input_payload else None,
                     progress_callback=progress_callback,
+                    treat_as_brief=True,
                 )
             else:
                 concept_map = update_map_draft_from_terms(
