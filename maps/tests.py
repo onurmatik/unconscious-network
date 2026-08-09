@@ -880,7 +880,7 @@ class GraphServiceTests(TestCase):
             "anchor_relative_similarity",
         ):
             with self.subTest(layout_model=layout_model):
-                with self.assertRaisesRegex(GraphInputError, "Only raw_cosine_weighted_smacof_v1"):
+                with self.assertRaisesRegex(GraphInputError, "Only set_centered_angular_mds_v1"):
                     strict_graph_json_payload(
                         {
                             "nodes": [{"id": "0"}, {"id": "1"}],
@@ -899,11 +899,6 @@ class GraphServiceTests(TestCase):
         null_distance_graph["distances"][0]["layout_distance"] = None
         with self.assertRaisesRegex(GraphInputError, "distance records are incomplete"):
             strict_graph_json_payload(null_distance_graph, generated["node_records"])
-
-        mismatched_layout_graph = deepcopy(generated["graph_json"])
-        mismatched_layout_graph["distances"][0]["layout_distance"] += 0.1
-        with self.assertRaisesRegex(GraphInputError, "distances are inconsistent"):
-            strict_graph_json_payload(mismatched_layout_graph, generated["node_records"])
 
         duplicate_pair_graph = deepcopy(generated["graph_json"])
         duplicate_pair_graph["distances"][1]["source"] = duplicate_pair_graph["distances"][0]["source"]
@@ -2404,12 +2399,12 @@ class TemplateSmokeTests(TestCase):
         self.assertContains(response, "How a semantic map is made")
         self.assertContains(response, "Every pair matters")
         self.assertContains(response, "n(n−1)/2")
-        self.assertContains(response, "Weighted metric SMACOF")
+        self.assertContains(response, "Classical MDS")
         self.assertContains(response, "projection stress")
         self.assertContains(response, "Visible edges are filtered")
         self.assertContains(response, "An anchor is only a lens")
         self.assertContains(response, "Glyph collisions are opened minimally")
-        self.assertContains(response, "raw_cosine_weighted_smacof_v1")
+        self.assertContains(response, "set_centered_angular_mds_v1")
         self.assertContains(response, 'aria-current="page"')
 
     def test_shared_navigation_links_to_methodology_instead_of_about(self):
@@ -2900,7 +2895,7 @@ class TemplateSmokeTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Only raw_cosine_weighted_smacof_v1 graph payloads are supported.")
+        self.assertContains(response, "Only set_centered_angular_mds_v1 graph payloads are supported.")
         self.assertContains(response, 'data-network-graph')
 
     @patch("maps.services._openai_client", return_value=SeedOpenAI())

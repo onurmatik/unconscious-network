@@ -38,7 +38,7 @@ class SemanticGeometryEvalTests(TestCase):
         self.assertIn(("embed-v4.0", 1024, "search_document"), cohere)
         self.assertIn(("embed-multilingual-v3.0", 1024, "clustering"), cohere)
 
-    def test_eval_distance_variants_match_application_layout_and_cluster_geometry(self):
+    def test_eval_current_distance_matches_application_geometry(self):
         vectors = np.asarray(
             [
                 [10.0, 2.0, 0.0],
@@ -49,18 +49,12 @@ class SemanticGeometryEvalTests(TestCase):
         )
         labels = ["a", "b", "c", "d"]
         app = build_semantic_geometry(vectors.tolist(), labels)
-        expected_layout = geometry_distance_matrix(vectors, "raw_cosine")
-        expected_cluster = geometry_distance_matrix(vectors, "centered_angular")
+        expected = geometry_distance_matrix(vectors, "centered_angular")
 
         for pair in app.pairs:
             self.assertAlmostEqual(
                 pair.layout_distance,
-                expected_layout[pair.source_index, pair.target_index],
-                places=12,
-            )
-            self.assertAlmostEqual(
-                pair.cluster_distance,
-                expected_cluster[pair.source_index, pair.target_index],
+                expected[pair.source_index, pair.target_index],
                 places=12,
             )
 

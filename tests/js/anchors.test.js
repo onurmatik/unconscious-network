@@ -44,7 +44,7 @@ function graphFixture() {
     edges: [{ source: '0', target: '1', similarity: 0.7 }],
     distances: [{ source: '0', target: '1', distance: 0.3 }],
     meta: {
-      layout_model: 'raw_cosine_weighted_smacof_v1',
+      layout_model: 'set_centered_angular_mds_v1',
       anchor: { id: 'old', label: 'Old lens' },
     },
   };

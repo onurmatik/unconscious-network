@@ -35,7 +35,7 @@ def parse_args() -> argparse.Namespace:
         "--geometry",
         choices=("current", "all"),
         default="all",
-        help="current evaluates the raw cosine layout target; all compares distance transforms.",
+        help="current evaluates centered angular only; all compares distance transforms.",
     )
     parser.add_argument("--feature-study", action="store_true")
     parser.add_argument(
@@ -61,7 +61,7 @@ def main() -> None:
     datasets = select_datasets(args.datasets)
     if args.ai_context_file:
         datasets = apply_ai_context(datasets, args.ai_context_file)
-    geometry_methods = ("raw_cosine",) if args.geometry == "current" else GEOMETRY_METHODS
+    geometry_methods = ("centered_angular",) if args.geometry == "current" else GEOMETRY_METHODS
     cluster_thresholds = tuple(
         float(value.strip())
         for value in args.cluster_thresholds.split(",")

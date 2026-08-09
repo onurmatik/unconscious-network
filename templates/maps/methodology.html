@@ -35,18 +35,18 @@
           </li>
           <li class="rounded-xl border border-stone-200 bg-white p-4 shadow-[0_2px_8px_rgba(0,0,0,0.025)]">
             <p class="text-[10px] font-bold text-stone-400">03</p>
-            <p class="mt-2 text-sm font-semibold text-stone-800">Cosine distance</p>
-            <p class="mt-1 text-xs leading-5 text-stone-500">Use the same raw pair values for ranking and layout.</p>
+            <p class="mt-2 text-sm font-semibold text-stone-800">Set-centering</p>
+            <p class="mt-1 text-xs leading-5 text-stone-500">Expose differences internal to the set.</p>
           </li>
           <li class="rounded-xl border border-stone-200 bg-white p-4 shadow-[0_2px_8px_rgba(0,0,0,0.025)]">
             <p class="text-[10px] font-bold text-stone-400">04</p>
-            <p class="mt-2 text-sm font-semibold text-stone-800">Cluster context</p>
-            <p class="mt-1 text-xs leading-5 text-stone-500">Center residuals only for the cluster hierarchy.</p>
+            <p class="mt-2 text-sm font-semibold text-stone-800">All pairs</p>
+            <p class="mt-1 text-xs leading-5 text-stone-500">Build the full angular-distance matrix.</p>
           </li>
           <li class="rounded-xl border border-stone-200 bg-white p-4 shadow-[0_2px_8px_rgba(0,0,0,0.025)]">
             <p class="text-[10px] font-bold text-stone-400">05</p>
-            <p class="mt-2 text-sm font-semibold text-stone-800">Weighted SMACOF</p>
-            <p class="mt-1 text-xs leading-5 text-stone-500">Fit the full raw-distance matrix in two dimensions.</p>
+            <p class="mt-2 text-sm font-semibold text-stone-800">Classical MDS</p>
+            <p class="mt-1 text-xs leading-5 text-stone-500">Project the matrix onto two dimensions.</p>
           </li>
         </ol>
       </section>
@@ -61,7 +61,7 @@
             unique pairwise distances. No nearest-neighbor sampling or sparse edge list is substituted for the full matrix used by the layout.
           </p>
           <p class="mt-4 leading-7 text-stone-600">
-            Five concepts therefore produce ten constraints; twenty concepts produce 190. Weighted metric SMACOF considers them together when deriving one shared coordinate system.
+            Five concepts therefore produce ten constraints; twenty concepts produce 190. Classical MDS considers them together when deriving one shared coordinate system.
           </p>
         </div>
 
@@ -114,24 +114,24 @@
 
           <div class="space-y-6">
             <div class="rounded-2xl border border-stone-200 bg-white p-6">
-              <h3 class="font-serif text-xl text-stone-900">Use raw cosine distance for placement</h3>
+              <h3 class="font-serif text-xl text-stone-900">Normalize and center the set</h3>
               <p class="mt-3 text-sm leading-6 text-stone-600">
-                Embeddings are L2-normalized and cosine similarity is calculated for every pair. The public similarity ranking and the two-dimensional layout use this same value. A pair with higher raw cosine similarity therefore always has a smaller target layout distance.
+                Embeddings are L2-normalized. For four or more concepts, their centroid is subtracted and each residual is normalized again. This removes the broad meaning shared by the set and emphasizes its internal contrasts. Sets with two or three concepts use the normalized embeddings directly.
               </p>
               <div class="mt-4 grid gap-3 sm:grid-cols-2">
-                <div class="rounded-xl bg-stone-50 px-4 py-3 text-center font-serif text-lg text-stone-800">s<sub>ij</sub> = v<sub>i</sub><sup>T</sup>v<sub>j</sub></div>
-                <div class="rounded-xl bg-stone-50 px-4 py-3 text-center font-serif text-lg text-stone-800">d<sub>ij</sub> = 1 − s<sub>ij</sub></div>
+                <div class="rounded-xl bg-stone-50 px-4 py-3 text-center font-serif text-lg text-stone-800">v̄ = (1/n) Σ v<sub>i</sub></div>
+                <div class="rounded-xl bg-stone-50 px-4 py-3 text-center font-serif text-lg text-stone-800">r<sub>i</sub> = (v<sub>i</sub> − v̄) / ‖v<sub>i</sub> − v̄‖<sub>2</sub></div>
               </div>
             </div>
 
             <div class="rounded-2xl border border-stone-200 bg-white p-6">
-              <h3 class="font-serif text-xl text-stone-900">Use set-centering only for clusters</h3>
+              <h3 class="font-serif text-xl text-stone-900">Convert similarity to a metric distance</h3>
               <p class="mt-3 text-sm leading-6 text-stone-600">
-                Clustering has a different job: expose contrasts inside the current concept set. For four or more concepts, the shared centroid is removed, the residuals are normalized, and angular distance feeds average linkage. These relative values choose cluster membership but never move a node.
+                Cosine similarity is calculated between every pair of relative vectors. The angular transform maps identical directions to 0, orthogonal directions to 0.5, and opposite directions to 1.
               </p>
               <div class="mt-4 grid gap-3 sm:grid-cols-2">
-                <div class="rounded-xl bg-stone-50 px-4 py-3 text-center font-serif text-lg text-stone-800">r<sub>i</sub> = (v<sub>i</sub> − v̄) / ‖v<sub>i</sub> − v̄‖<sub>2</sub></div>
-                <div class="rounded-xl bg-stone-50 px-4 py-3 text-center font-serif text-lg text-stone-800">c<sub>ij</sub> = acos(r<sub>i</sub><sup>T</sup>r<sub>j</sub>) / π</div>
+                <div class="rounded-xl bg-stone-50 px-4 py-3 text-center font-serif text-lg text-stone-800">s<sub>ij</sub> = r<sub>i</sub><sup>T</sup>r<sub>j</sub></div>
+                <div class="rounded-xl bg-stone-50 px-4 py-3 text-center font-serif text-lg text-stone-800">d<sub>ij</sub> = acos(s<sub>ij</sub>) / π</div>
               </div>
             </div>
           </div>
@@ -143,20 +143,20 @@
           <div class="grid gap-8 lg:grid-cols-[0.8fr_1.2fr]">
             <div>
               <p class="text-xs font-bold uppercase tracking-[0.16em] text-cobalt">Step 5</p>
-              <h2 id="mds-title" class="mt-2 font-serif text-3xl text-stone-900">Weighted metric SMACOF in two dimensions</h2>
-              <p class="mt-4 text-sm leading-6 text-stone-600">Classical MDS supplies a deterministic starting point. SMACOF then iteratively reduces the mismatch between every raw cosine target distance and its two-dimensional counterpart.</p>
+              <h2 id="mds-title" class="mt-2 font-serif text-3xl text-stone-900">Classical MDS in two dimensions</h2>
+              <p class="mt-4 text-sm leading-6 text-stone-600">Classical multidimensional scaling turns the distance matrix into an inner-product matrix, then retains its two strongest positive directions.</p>
             </div>
             <div>
               <div class="grid gap-3 font-serif text-lg text-stone-800 sm:grid-cols-3">
-                <div class="rounded-xl border border-stone-100 bg-stone-50 px-4 py-4 text-center">δ<sub>ij</sub> = ‖x<sub>i</sub> − x<sub>j</sub>‖<sub>2</sub></div>
-                <div class="rounded-xl border border-stone-100 bg-stone-50 px-4 py-4 text-center">w<sub>ij</sub> = 1 / max(d<sub>ij</sub>, 0.05)</div>
-                <div class="rounded-xl border border-stone-100 bg-stone-50 px-4 py-4 text-center">min Σw<sub>ij</sub>(δ<sub>ij</sub> − d<sub>ij</sub>)²</div>
+                <div class="rounded-xl border border-stone-100 bg-stone-50 px-4 py-4 text-center">J = I − 11<sup>T</sup>/n</div>
+                <div class="rounded-xl border border-stone-100 bg-stone-50 px-4 py-4 text-center">B = −½ JD<sup>∘2</sup>J</div>
+                <div class="rounded-xl border border-stone-100 bg-stone-50 px-4 py-4 text-center">X<sub>2</sub> = Q<sub>2</sub>Λ<sub>2</sub><sup>½</sup></div>
               </div>
               <p class="mt-5 text-sm leading-6 text-stone-600">
-                The inverse-distance weights give the closest semantic pairs more influence over the fit. This does not discard distant pairs or replace the complete matrix with a sparse graph; it prioritizes the relationships users read most precisely while retaining every pair as a constraint.
+                If the distance geometry is exactly representable in two dimensions, these coordinates preserve it exactly up to rotation, reflection, and scale. Usually it is not. In that case, the two leading positive eigenvalue axes give the classical MDS rank-2 representation of the centered geometry.
               </p>
               <p class="mt-3 text-sm leading-6 text-stone-600">
-                Two dimensions still cannot reproduce every high-dimensional distance exactly. Orientation is made deterministic and the coordinates are uniformly scaled for display. Left/right and up/down have no independent semantic meaning; relative positions and distances do.
+                Orientation is made deterministic and the coordinates are uniformly scaled for display. Left/right and up/down have no independent semantic meaning; relative positions and distances do.
               </p>
             </div>
           </div>
@@ -171,9 +171,9 @@
               <h2 id="fidelity-title" class="font-serif text-2xl text-stone-900">How fidelity is measured</h2>
             </div>
             <p class="mt-4 text-sm leading-6 text-stone-600">
-              The map reports both unweighted and <span class="font-medium text-stone-800">weighted projection stress</span>. Both compare raw cosine target distance d<sub>ij</sub> with its two-dimensional counterpart δ<sub>ij</sub>, after fitting one global scale factor. The weighted diagnostic mirrors the objective used to place nodes.
+              The map reports <span class="font-medium text-stone-800">projection stress</span>. It compares every target distance d<sub>ij</sub> with its two-dimensional Euclidean counterpart δ<sub>ij</sub>, after fitting one global scale factor.
             </p>
-            <div class="mt-4 rounded-xl border border-moss/20 bg-white px-4 py-4 text-center font-serif text-lg text-stone-800">stress<sub>w</sub> = √[Σw<sub>ij</sub>(d<sub>ij</sub> − aδ<sub>ij</sub>)² / Σw<sub>ij</sub>d<sub>ij</sub>²]</div>
+            <div class="mt-4 rounded-xl border border-moss/20 bg-white px-4 py-4 text-center font-serif text-lg text-stone-800">stress = √[Σ(d<sub>ij</sub> − aδ<sub>ij</sub>)² / Σd<sub>ij</sub>²]</div>
             <p class="mt-3 text-xs leading-5 text-stone-500">Lower is better. A value of zero means all pairwise distances agree up to a common scale.</p>
           </div>
 
@@ -198,14 +198,14 @@
               <span class="grid h-9 w-9 place-items-center rounded-lg bg-cobalt/10 text-indigo-700"><i data-lucide="git-branch"></i></span>
               <h3 class="font-semibold text-stone-900">Visible edges are filtered</h3>
             </div>
-            <p class="mt-3 text-sm leading-6 text-stone-600">Lines use raw cosine similarity, a threshold, and a per-node top-k limit so the graph remains readable. They are only a visual filter: weighted SMACOF receives the complete raw cosine-distance matrix.</p>
+            <p class="mt-3 text-sm leading-6 text-stone-600">Lines use raw cosine similarity, a threshold, and a per-node top-k limit so the graph remains readable. They are not the sparse input to MDS; the full distance matrix is.</p>
           </div>
           <div class="rounded-xl border border-stone-200 bg-white p-5">
             <div class="flex items-center gap-3">
               <span class="grid h-9 w-9 place-items-center rounded-lg bg-coral/10 text-rose-700"><i data-lucide="shapes"></i></span>
               <h3 class="font-semibold text-stone-900">Cluster views reuse the full matrix</h3>
             </div>
-            <p class="mt-3 text-sm leading-6 text-stone-600">One set-centered angular-distance hierarchy is cut at two, three, and four clusters. Each view shares the same raw-cosine SMACOF coordinates; only grouping, regions, and labels change.</p>
+            <p class="mt-3 text-sm leading-6 text-stone-600">One average-linkage hierarchy is cut at two, three, and four clusters. Each view shares the same angular distances and fixed MDS node coordinates; only grouping, regions, and labels change.</p>
           </div>
           <div class="rounded-xl border border-stone-200 bg-white p-5">
             <div class="flex items-center gap-3">
@@ -219,7 +219,7 @@
               <span class="grid h-9 w-9 place-items-center rounded-lg bg-gold/20 text-amber-700"><i data-lucide="tags"></i></span>
               <h3 class="font-semibold text-stone-900">Glyph collisions are opened minimally</h3>
             </div>
-            <p class="mt-3 text-sm leading-6 text-stone-600">The semantic coordinate remains the source of truth. If two 18-pixel dots would physically overlap, a deterministic display-only pass opens the centers to a 21-pixel minimum with the smallest local displacement it can achieve. Labels may move independently or use a leader line.</p>
+            <p class="mt-3 text-sm leading-6 text-stone-600">The MDS coordinate remains the source of truth. If two 18-pixel dots would physically overlap, a deterministic display-only pass opens their centers to a 21-pixel minimum. Labels may move independently or use a leader line.</p>
           </div>
         </div>
       </section>
@@ -231,7 +231,7 @@
         </div>
         <ul class="space-y-4 text-sm leading-6 text-stone-600">
           <li class="flex gap-3"><span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-stone-300"></span><span><strong class="font-semibold text-stone-800">It is model-dependent.</strong> Embedding models and contextual descriptions shape the source geometry.</span></li>
-          <li class="flex gap-3"><span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-stone-300"></span><span><strong class="font-semibold text-stone-800">Clusters are set-relative.</strong> Set-centering affects cluster membership only. Layout distance remains raw cosine distance, but independently projected coordinate axes still cannot be compared as absolute locations across maps.</span></li>
+          <li class="flex gap-3"><span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-stone-300"></span><span><strong class="font-semibold text-stone-800">It is set-relative.</strong> Centering emphasizes distinctions inside one map, so coordinates should not be compared as absolute locations across different maps.</span></li>
           <li class="flex gap-3"><span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-stone-300"></span><span><strong class="font-semibold text-stone-800">Axes are not named dimensions.</strong> A horizontal or vertical direction has no intrinsic interpretation unless supported by the concepts around it.</span></li>
           <li class="flex gap-3"><span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-stone-300"></span><span><strong class="font-semibold text-stone-800">The projection is descriptive.</strong> Proximity reflects modeled semantic association, not causality, truth, importance, or moral value.</span></li>
         </ul>
@@ -245,19 +245,19 @@
         <dl class="mt-6 grid gap-5 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <dt class="text-stone-400">Layout model</dt>
-            <dd class="mt-1 break-words font-mono text-xs text-stone-700">raw_cosine_weighted_smacof_v1</dd>
+            <dd class="mt-1 break-words font-mono text-xs text-stone-700">set_centered_angular_mds_v1</dd>
           </div>
           <div>
             <dt class="text-stone-400">Layout distance</dt>
-            <dd class="mt-1 font-medium text-stone-700">Raw cosine distance · 1 − cosine</dd>
+            <dd class="mt-1 font-medium text-stone-700">Angular distance · acos/π</dd>
           </div>
           <div>
             <dt class="text-stone-400">Projection</dt>
-            <dd class="mt-1 font-medium text-stone-700">Inverse-distance weighted SMACOF · 2D</dd>
+            <dd class="mt-1 font-medium text-stone-700">Classical MDS · 2D</dd>
           </div>
           <div>
             <dt class="text-stone-400">Clustering</dt>
-            <dd class="mt-1 font-medium text-stone-700">Set-centered angular average linkage · fixed 2/3/4 cuts</dd>
+            <dd class="mt-1 font-medium text-stone-700">Average linkage · fixed 2/3/4 cuts</dd>
           </div>
         </dl>
       </section>

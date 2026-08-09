@@ -88,15 +88,15 @@ class DeletePreContractMapsMigrationTests(TransactionTestCase):
         self.assertEqual(MapOfDaySelection.objects.count(), 0)
 
 
-class RawCosineWeightedSmacofMigrationTests(TransactionTestCase):
-    migrate_from = ("maps", "0007_map_briefs")
-    migrate_to = ("maps", "0008_raw_cosine_weighted_smacof_layout")
+class RestoreSetCenteredAngularMdsMigrationTests(TransactionTestCase):
+    migrate_from = ("maps", "0008_raw_cosine_weighted_smacof_layout")
+    migrate_to = ("maps", "0009_restore_set_centered_angular_mds_layout")
 
     def setUp(self):
         executor = MigrationExecutor(connection)
         executor.migrate([self.migrate_from])
         old_apps = executor.loader.project_state([self.migrate_from]).apps
-        self._map_id, self._version_id = self._seed_old_state(old_apps)
+        self._map_id, self._version_id = self._seed_weighted_state(old_apps)
 
         executor = MigrationExecutor(connection)
         executor.migrate([self.migrate_to])
@@ -107,13 +107,13 @@ class RawCosineWeightedSmacofMigrationTests(TransactionTestCase):
         executor.migrate(executor.loader.graph.leaf_nodes())
         super().tearDown()
 
-    def _seed_old_state(self, apps):
+    def _seed_weighted_state(self, apps):
         User = apps.get_model("auth", "User")
         ConceptMap = apps.get_model("maps", "ConceptMap")
         ConceptMapVersion = apps.get_model("maps", "ConceptMapVersion")
         ConceptNode = apps.get_model("maps", "ConceptNode")
 
-        owner = User.objects.create(username="projection-migration-owner")
+        owner = User.objects.create(username="restored-projection-owner")
         embeddings = [
             [1.0, 0.0, 0.0],
             [0.9, 0.1, 0.0],
@@ -128,18 +128,35 @@ class RawCosineWeightedSmacofMigrationTests(TransactionTestCase):
                 "normalized_label": label,
                 "source_type": "user",
                 "embedding_vector": embedding,
-                "projection_metadata": {"x": index * 0.1, "y": 0.0},
+                "projection_metadata": {"x": index * 0.2, "y": 0.0},
                 "cluster": index % 2,
                 "degree": 0,
             }
-            for index, (label, embedding) in enumerate(zip(labels, embeddings, strict=True))
+            for index, (label, embedding) in enumerate(
+                zip(labels, embeddings, strict=True)
+            )
         ]
-        old_graph = {
+        weighted_metadata = {
+            "layout_model": "raw_cosine_weighted_smacof_v1",
+            "projection_method": "weighted_smacof_2d",
+            "projection_iterations": 80,
+            "weighted_projection_stress": 0.123,
+            "layout_weight_model": "inverse_raw_cosine_distance_v1",
+            "layout_weight_distance_floor": 0.05,
+            "cluster_centering_applied": False,
+            "cluster_distance_metric": "cosine_distance",
+            "cluster_count": 2,
+            "clusters": [
+                {"id": 0, "label": "first cluster"},
+                {"id": 1, "label": "second cluster"},
+            ],
+        }
+        weighted_graph = {
             "nodes": [
                 {
                     "id": str(index),
                     "label": label,
-                    "x": index * 0.1,
+                    "x": index * 0.2,
                     "y": 0.0,
                     "cluster": index % 2,
                 }
@@ -147,30 +164,23 @@ class RawCosineWeightedSmacofMigrationTests(TransactionTestCase):
             ],
             "edges": [],
             "distances": [],
-            "meta": {
-                "layout_model": "set_centered_angular_mds_v1",
-                "cluster_count": 2,
-                "clusters": [
-                    {"id": 0, "label": "first cluster"},
-                    {"id": 1, "label": "second cluster"},
-                ],
-            },
+            "meta": deepcopy(weighted_metadata),
         }
         concept_map = ConceptMap.objects.create(
             owner=owner,
-            draft_title="old projection",
+            draft_title="weighted projection",
             draft_raw_input="\n".join(labels),
-            draft_graph_json=deepcopy(old_graph),
-            draft_model_metadata=deepcopy(old_graph["meta"]),
+            draft_graph_json=deepcopy(weighted_graph),
+            draft_model_metadata=deepcopy(weighted_metadata),
             draft_node_records=deepcopy(records),
         )
         version = ConceptMapVersion.objects.create(
             concept_map=concept_map,
             version_number=1,
-            title="old projection",
+            title="weighted projection",
             raw_input="\n".join(labels),
-            graph_json=deepcopy(old_graph),
-            model_metadata=deepcopy(old_graph["meta"]),
+            graph_json=deepcopy(weighted_graph),
+            model_metadata=deepcopy(weighted_metadata),
         )
         for record in records:
             ConceptNode.objects.create(
@@ -184,7 +194,7 @@ class RawCosineWeightedSmacofMigrationTests(TransactionTestCase):
             )
         return concept_map.pk, version.pk
 
-    def test_reprojects_drafts_versions_and_persisted_node_coordinates(self):
+    def test_restores_drafts_versions_and_persisted_node_coordinates(self):
         ConceptMap = self.apps.get_model("maps", "ConceptMap")
         ConceptMapVersion = self.apps.get_model("maps", "ConceptMapVersion")
         ConceptNode = self.apps.get_model("maps", "ConceptNode")
@@ -198,18 +208,30 @@ class RawCosineWeightedSmacofMigrationTests(TransactionTestCase):
         for graph in (concept_map.draft_graph_json, version.graph_json):
             self.assertEqual(
                 graph["meta"]["layout_model"],
-                "raw_cosine_weighted_smacof_v1",
+                "set_centered_angular_mds_v1",
             )
-            self.assertEqual(len(graph["distances"]), 6)
+            self.assertEqual(graph["meta"]["projection_method"], "classical_mds_2d")
             self.assertEqual(graph["meta"]["cluster_count"], 2)
             self.assertEqual(len(graph["meta"]["clusters"]), 2)
+            self.assertEqual(len(graph["distances"]), 6)
             self.assertTrue(
                 all(
-                    pair["layout_distance"] == pair["distance"]
-                    and "cluster_distance" in pair
+                    "relative_similarity" in pair
+                    and "layout_distance" in pair
+                    and "cluster_distance" not in pair
                     for pair in graph["distances"]
                 )
             )
+            for removed_key in (
+                "cluster_centering_applied",
+                "cluster_distance_metric",
+                "layout_weight_model",
+                "layout_weight_distance_floor",
+                "projection_iterations",
+                "weighted_projection_stress",
+            ):
+                self.assertNotIn(removed_key, graph["meta"])
+
         self.assertEqual(
             [
                 (node.projection_metadata["x"], node.projection_metadata["y"])
@@ -217,6 +239,97 @@ class RawCosineWeightedSmacofMigrationTests(TransactionTestCase):
             ],
             [(node["x"], node["y"]) for node in version.graph_json["nodes"]],
         )
+        self.assertEqual(
+            [
+                (
+                    record["projection_metadata"]["x"],
+                    record["projection_metadata"]["y"],
+                )
+                for record in concept_map.draft_node_records
+            ],
+            [(node["x"], node["y"]) for node in concept_map.draft_graph_json["nodes"]],
+        )
+
+
+class RestoreSetCenteredAngularMdsMigrationChainTests(TransactionTestCase):
+    migrate_from = ("maps", "0007_map_briefs")
+    migrate_to = ("maps", "0009_restore_set_centered_angular_mds_layout")
+
+    def setUp(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate([self.migrate_from])
+        old_apps = executor.loader.project_state([self.migrate_from]).apps
+        self._map_id = self._seed_set_centered_state(old_apps)
+
+        executor = MigrationExecutor(connection)
+        executor.migrate([self.migrate_to])
+        self.apps = executor.loader.project_state([self.migrate_to]).apps
+
+    def tearDown(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
+        super().tearDown()
+
+    def _seed_set_centered_state(self, apps):
+        User = apps.get_model("auth", "User")
+        ConceptMap = apps.get_model("maps", "ConceptMap")
+
+        owner = User.objects.create(username="migration-chain-owner")
+        records = [
+            {
+                "index": 0,
+                "label": "alpha",
+                "normalized_label": "alpha",
+                "source_type": "user",
+                "embedding_vector": [1.0, 0.0],
+                "projection_metadata": {"x": -0.5, "y": 0.0},
+                "cluster": 0,
+                "degree": 0,
+            },
+            {
+                "index": 1,
+                "label": "beta",
+                "normalized_label": "beta",
+                "source_type": "user",
+                "embedding_vector": [0.0, 1.0],
+                "projection_metadata": {"x": 0.5, "y": 0.0},
+                "cluster": 1,
+                "degree": 0,
+            },
+        ]
+        metadata = {
+            "layout_model": "set_centered_angular_mds_v1",
+            "cluster_count": 2,
+            "clusters": [
+                {"id": 0, "label": "first cluster"},
+                {"id": 1, "label": "second cluster"},
+            ],
+        }
+        concept_map = ConceptMap.objects.create(
+            owner=owner,
+            draft_title="set-centered projection",
+            draft_raw_input="alpha\nbeta",
+            draft_graph_json={
+                "nodes": [
+                    {"id": "0", "label": "alpha", "x": -0.5, "y": 0.0, "cluster": 0},
+                    {"id": "1", "label": "beta", "x": 0.5, "y": 0.0, "cluster": 1},
+                ],
+                "edges": [],
+                "distances": [],
+                "meta": deepcopy(metadata),
+            },
+            draft_model_metadata=deepcopy(metadata),
+            draft_node_records=records,
+        )
+        return concept_map.pk
+
+    def test_full_migration_chain_keeps_the_restored_contract(self):
+        ConceptMap = self.apps.get_model("maps", "ConceptMap")
+
+        graph = ConceptMap.objects.get(pk=self._map_id).draft_graph_json
+        self.assertEqual(graph["meta"]["layout_model"], "set_centered_angular_mds_v1")
+        self.assertEqual(len(graph["distances"]), 1)
+        self.assertNotIn("cluster_distance", graph["distances"][0])
 
 
 class MapBriefMigrationTests(TransactionTestCase):

@@ -33,7 +33,7 @@ DEFAULT_RELATIONSHIP_MODE = "clustered"
 DEFAULT_SET_ELEMENT_COUNT = 16
 MAX_FINAL_CONCEPTS = 80
 MIN_CONCEPTS = 2
-SEMANTIC_MDS_LAYOUT = "raw_cosine_weighted_smacof_v1"
+SEMANTIC_MDS_LAYOUT = "set_centered_angular_mds_v1"
 EMBEDDING_INPUT_VERSION = "label_description_v1"
 DESCRIPTION_CONTEXT_VERSION = "semantic_neighborhood_single_sense_v2"
 CLUSTER_LABEL_VERSION = "ai_discriminative_cluster_labels_v1"
@@ -1129,7 +1129,6 @@ def _geometry_distance_records(geometry: SemanticGeometryResult) -> list[dict[st
             "similarity": round(pair.raw_similarity, 6),
             "distance": round(pair.raw_distance, 6),
             "relative_similarity": round(pair.relative_similarity, 6),
-            "cluster_distance": round(pair.cluster_distance, 6),
             "layout_distance": round(pair.layout_distance, 6),
         }
         for pair in geometry.pairs
@@ -2206,7 +2205,7 @@ def _graph_distance_payload(record: dict[str, Any]) -> dict[str, Any]:
         "similarity": record["similarity"],
         "distance": record["distance"],
     }
-    for key in ("relative_similarity", "cluster_distance", "layout_distance"):
+    for key in ("relative_similarity", "layout_distance"):
         if key in record:
             payload[key] = record[key]
     return payload
@@ -2226,9 +2225,7 @@ def build_graph_json(
             f"Semantic geometry requires {expected_distance_count} all-pair distance records."
         )
     if any(
-        "relative_similarity" not in record
-        or "cluster_distance" not in record
-        or "layout_distance" not in record
+        "relative_similarity" not in record or "layout_distance" not in record
         for record in distance_records
     ):
         raise GraphInputError("Semantic geometry distance records are incomplete.")
@@ -2299,7 +2296,7 @@ def strict_graph_json_payload(
     payload = dict(graph_json)
     payload["meta"] = dict(payload.get("meta") or {})
     if payload["meta"].get("layout_model") != SEMANTIC_MDS_LAYOUT:
-        raise GraphInputError("Only raw_cosine_weighted_smacof_v1 graph payloads are supported.")
+        raise GraphInputError("Only set_centered_angular_mds_v1 graph payloads are supported.")
 
     graph_nodes = payload.get("nodes")
     if not isinstance(graph_nodes, list) or len(graph_nodes) < MIN_CONCEPTS:
@@ -2347,27 +2344,9 @@ def strict_graph_json_payload(
             raise GraphInputError("Semantic graph distance records must be objects.")
         if any(
             not _is_finite_number(record.get(key))
-            for key in (
-                "similarity",
-                "distance",
-                "relative_similarity",
-                "cluster_distance",
-                "layout_distance",
-            )
+            for key in ("similarity", "distance", "relative_similarity", "layout_distance")
         ):
             raise GraphInputError("Semantic graph distance records are incomplete.")
-        if (
-            not -1.0 <= float(record["similarity"]) <= 1.0
-            or not 0.0 <= float(record["distance"]) <= 2.0
-            or not -1.0 <= float(record["relative_similarity"]) <= 1.0
-            or not 0.0 <= float(record["cluster_distance"]) <= 1.0
-            or not 0.0 <= float(record["layout_distance"]) <= 2.0
-            or abs(float(record["distance"]) - (1.0 - float(record["similarity"]))) > 0.000002
-            or abs(float(record["layout_distance"]) - float(record["distance"])) > 0.000001
-        ):
-            raise GraphInputError(
-                "Semantic graph raw cosine and layout distances are inconsistent."
-            )
         source = record.get("source")
         target = record.get("target")
         if (
@@ -2964,7 +2943,6 @@ def remove_map_draft_element(concept_map: ConceptMap, *, element_index: int) -> 
     )
     if default_labels_stale:
         cluster_metadata["cluster_labels_stale"] = True
-    _replace_layout_metadata(model_metadata, geometry.metadata)
     _replace_cluster_metadata(model_metadata, cluster_metadata)
     model_metadata["embedding_dimensions"] = len(embeddings[0])
     model_metadata["embedding_input_version"] = EMBEDDING_INPUT_VERSION
@@ -3007,43 +2985,6 @@ def _replace_cluster_metadata(
         if key == "clusters" or key == "requested_cluster_count" or key.startswith("cluster_"):
             metadata.pop(key, None)
     metadata.update(deepcopy(cluster_metadata))
-
-
-def _replace_layout_metadata(
-    metadata: dict[str, Any],
-    geometry_metadata: dict[str, Any],
-) -> None:
-    direct_keys = {
-        "coordinate_max_radius",
-        "distance_metric",
-        "relative_similarity_metric",
-        "relative_vector_model",
-        "centering_applied",
-        "centering_min_items",
-    }
-    prefixes = (
-        "layout_",
-        "projection_",
-        "neighbor_",
-        "weighted_projection_",
-        "cluster_centering_",
-    )
-    for key in list(metadata):
-        if key in direct_keys or key.startswith(prefixes):
-            metadata.pop(key, None)
-    metadata.update(
-        deepcopy(
-            {
-                key: value
-                for key, value in geometry_metadata.items()
-                if not key.startswith("cluster_") and key != "requested_cluster_count"
-            }
-        )
-    )
-    if "cluster_centering_applied" in geometry_metadata:
-        metadata["cluster_centering_applied"] = deepcopy(
-            geometry_metadata["cluster_centering_applied"]
-        )
 
 
 def _refresh_node_degrees(
@@ -3091,7 +3032,7 @@ def _draft_metadata_after_local_item_change(
     metadata = dict(concept_map.draft_model_metadata or {})
     metadata.pop("anchor", None)
     if metadata.get("layout_model") != SEMANTIC_MDS_LAYOUT:
-        raise GraphInputError("Only current semantic projection drafts can be edited.")
+        raise GraphInputError("Only semantic MDS drafts can be edited.")
     mode = normalize_relationship_mode(metadata.get("relationship_mode"))
     mode_settings = relationship_mode_settings(mode)
     input_count = len(

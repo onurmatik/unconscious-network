@@ -81,19 +81,15 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
   only for Cohere Embed v4.
 - Keep raw cosine similarity and cosine distance as inspectable, cross-map
   values.
-- Use the complete raw cosine-distance matrix for layout. Initialize with
-  deterministic classical MDS, then minimize inverse-distance-weighted metric
-  stress with SMACOF so the closest displayed pairs receive the strongest
-  fidelity.
-- Build cluster geometry separately from set-centered residual vectors and
-  angular distance for sets of at least four items; smaller sets use normalized
-  raw vectors. Cluster geometry must not move nodes.
+- Build within-set geometry from set-centered residual vectors and angular
+  distance for sets of at least four items; smaller sets use normalized raw
+  vectors.
+- Use deterministic classical MDS for the persisted 2D projection.
 - Build one deterministic average-linkage hierarchy and persist fixed 2, 3,
   and 4-cluster cuts when permitted by the node count. Default to three
   clusters (or two for a two-node map) without changing the shared projection.
 - Persist sparse threshold/top-k edges for compatibility and semantic-region metadata.
-- Include raw, cluster-relative, and layout values for all unordered pairs in
-  graph JSON.
+- Include raw and relative values for all unordered pairs in graph JSON.
 - Store embedding vectors in SQLite JSON for v1.
 - Keep the service boundary open for pgvector later.
 
@@ -117,8 +113,8 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
 ### Frontend
 
 - Use Django templates, vanilla JavaScript, and Tailwind CSS.
-- Render new semantic snapshots from their persisted weighted-SMACOF
-  coordinates; do not let a force layout overwrite the projection.
+- Render new semantic snapshots directly from their persisted MDS coordinates;
+  do not let force simulation overwrite the projection.
 - Show cluster-reading regions and AI-generated explanatory labels from
   `meta.clusters` in the canvas, legend, and owner item list. Preserve the
   geometry-derived member/exemplar metadata and expose each label's rationale
@@ -137,7 +133,7 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
   are not persisted or encoded in the URL.
 - Preserve each anchor's exact user-entered label and contextualize it once.
   Treat evaluation as a ranked color overlay over the fixed graph, never as an
-  projection node: switching lenses cannot alter nodes, coordinates, edges, pair
+  MDS node: switching lenses cannot alter nodes, coordinates, edges, pair
   distances, clusters, or base node size.
 - The create-map form has no anchor input. Landing cards, public API graph
   payloads, and social images may apply only the owner's public default; a
@@ -155,7 +151,7 @@ Maps owned by other users are read-only. Any user who wants to build on an exist
 - Truncate visible node text by measured pixel width when necessary while
   preserving the full label in accessibility and detail surfaces.
 - Require D3 v7, `ResizeObserver`, the exact
-  `raw_cosine_weighted_smacof_v1` layout model, complete all-pair geometry, and
+  `set_centered_angular_mds_v1` layout model, complete all-pair geometry, and
   finite persisted coordinates. Invalid or legacy payloads must produce a
   visible diagnostic instead of switching renderers or layout algorithms.
 - The English UI should include:

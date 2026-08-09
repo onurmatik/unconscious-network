@@ -1,6 +1,6 @@
 (function () {
   const palette = ['#818CF8', '#2DD4BF', '#FB7185', '#FCD34D', '#A78BFA', '#38BDF8', '#F97316', '#84CC16'];
-  const SEMANTIC_MDS_LAYOUT = 'raw_cosine_weighted_smacof_v1';
+  const SEMANTIC_MDS_LAYOUT = 'set_centered_angular_mds_v1';
 
   function parseGraphData(sourceId) {
     const source = document.getElementById(sourceId);
@@ -43,22 +43,22 @@
 
     const coordinateRadius = meta.coordinate_max_radius;
     if (!hasFiniteNumber(coordinateRadius) || coordinateRadius <= 0) {
-      return 'Semantic projection metadata must include a positive coordinate_max_radius.';
+      return 'Semantic MDS metadata must include a positive coordinate_max_radius.';
     }
     if (!hasSemanticCoordinates(nodes)) {
-      return 'Semantic projection nodes must contain finite, non-degenerate x/y coordinates.';
+      return 'Semantic MDS nodes must contain finite, non-degenerate x/y coordinates.';
     }
     if (nodes.some((node) => Math.hypot(node.x, node.y) > coordinateRadius + 0.00001)) {
-      return 'Semantic projection coordinates exceed coordinate_max_radius.';
+      return 'Semantic MDS coordinates exceed coordinate_max_radius.';
     }
 
     const nodeIds = nodes.map((node) => String(node.id || ''));
     if (nodeIds.some((id) => !id) || new Set(nodeIds).size !== nodes.length) {
-      return 'Semantic projection nodes must have unique, non-empty ids.';
+      return 'Semantic MDS nodes must have unique, non-empty ids.';
     }
 
     if (!Array.isArray(meta.clusters) || meta.clusters.length === 0) {
-      return 'Semantic projection metadata must include clusters.';
+      return 'Semantic MDS metadata must include clusters.';
     }
     if (!Number.isInteger(meta.cluster_count) || meta.cluster_count !== meta.clusters.length) {
       return 'cluster_count must match the clusters metadata length.';
@@ -120,36 +120,14 @@
 
     const expectedDistanceCount = (nodes.length * (nodes.length - 1)) / 2;
     if (!Array.isArray(data.distances) || data.distances.length !== expectedDistanceCount) {
-      return `Semantic projection requires ${expectedDistanceCount} all-pair distance records.`;
+      return `Semantic MDS requires ${expectedDistanceCount} all-pair distance records.`;
     }
-    const requiredDistanceFields = [
-      'similarity',
-      'distance',
-      'relative_similarity',
-      'cluster_distance',
-      'layout_distance',
-    ];
+    const requiredDistanceFields = ['similarity', 'distance', 'relative_similarity', 'layout_distance'];
     const validNodeIds = new Set(nodeIds);
     const pairKeys = new Set();
     for (const record of data.distances) {
       if (requiredDistanceFields.some((field) => !hasFiniteNumber(record?.[field]))) {
         return 'Every distance record must contain finite raw and relative geometry values.';
-      }
-      if (
-        record.similarity < -1
-        || record.similarity > 1
-        || record.distance < 0
-        || record.distance > 2
-        || record.relative_similarity < -1
-        || record.relative_similarity > 1
-        || record.cluster_distance < 0
-        || record.cluster_distance > 1
-        || record.layout_distance < 0
-        || record.layout_distance > 2
-        || Math.abs(record.distance - (1 - record.similarity)) > 0.000002
-        || Math.abs(record.layout_distance - record.distance) > 0.000001
-      ) {
-        return 'Raw cosine and layout distances must use the same bounded pair geometry.';
       }
       const sourceId = record.source;
       const targetId = record.target;
@@ -379,7 +357,7 @@
       return;
     }
     if (sourceData.nodes.some((node) => typeof node?.id !== 'string' || !node.id)) {
-      renderGraphError(container, 'Semantic projection node ids must be non-empty strings.');
+      renderGraphError(container, 'Semantic MDS node ids must be non-empty strings.');
       return;
     }
 
@@ -419,7 +397,6 @@
       similarity: Number(distance.similarity),
       distance: Number(distance.distance),
       relative_similarity: Number(distance.relative_similarity),
-      cluster_distance: Number(distance.cluster_distance),
       layout_distance: Number(distance.layout_distance),
     }));
 
@@ -1100,7 +1077,7 @@
     const availableWidth = width - horizontalPadding * 2;
     const availableHeight = height - verticalPadding * 2;
     if (availableWidth <= 0 || availableHeight <= 0) {
-      throw new Error('Graph container is too small for semantic projection rendering.');
+      throw new Error('Graph container is too small for semantic MDS rendering.');
     }
     const scale = Math.min(availableWidth, availableHeight) / (coordinateRadius * 2);
     nodes.forEach((node) => {
