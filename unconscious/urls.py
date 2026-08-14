@@ -24,6 +24,7 @@ from users import auth as user_auth
 from users import views as user_views
 
 urlpatterns = [
+    path('', include('unconscious.mcp_oauth.urls')),
     path(settings.ADMIN_URL, admin.site.urls),
     path('api/', api.urls),
     path('accounts/login/', user_auth.login_view, name='login'),

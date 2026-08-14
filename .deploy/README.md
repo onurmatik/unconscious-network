@@ -36,3 +36,16 @@ SES-specific credentials take precedence over the existing `AWS_ACCESS_KEY_ID`,
 as fallbacks. The SES region must contain the verified `unconscious.network`
 domain identity, and the IAM principal needs permission to send through SES.
 Confirm that the SES account has production sending access before launch.
+
+# MCP and OAuth process
+
+The MCP endpoint requires ASGI lifespan support and must run with Uvicorn, not
+the WSGI application. See `../docs/mcp-oauth.md` for migrations, environment
+settings, reverse-proxy paths, and the production command. A systemd unit should
+use the equivalent of:
+
+```shell
+/srv/apps/unconsciousnetwork/venv/bin/uvicorn unconscious.asgi:application \
+  --host 127.0.0.1 --port 8000 --proxy-headers \
+  --forwarded-allow-ips 127.0.0.1 --no-access-log
+```

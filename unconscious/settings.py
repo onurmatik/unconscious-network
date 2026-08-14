@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 
 import os
 from pathlib import Path
+from urllib.parse import urlparse
 
 import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
@@ -102,6 +103,7 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'oauth2_provider',
     'allauth',
     'allauth.account',
     'ninja',
@@ -142,6 +144,134 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = 'unconscious.wsgi.application'
+ASGI_APPLICATION = 'unconscious.asgi.application'
+
+
+# MCP and OAuth 2.1
+
+MCP_OAUTH_ISSUER = os.environ.get(
+    'MCP_OAUTH_ISSUER',
+    'https://unconscious.network',
+).rstrip('/')
+MCP_RESOURCE_URL = os.environ.get(
+    'MCP_RESOURCE_URL',
+    'https://unconscious.network/mcp',
+).rstrip('/')
+MCP_RESOURCE_METADATA_URL = os.environ.get(
+    'MCP_RESOURCE_METADATA_URL',
+    'https://unconscious.network/.well-known/oauth-protected-resource/mcp',
+).rstrip('/')
+MCP_DCR_ENABLED = env_bool('MCP_DCR_ENABLED', default=False)
+MCP_CIMD_ALLOWED_HOSTS = env_list('MCP_CIMD_ALLOWED_HOSTS', ['chatgpt.com'])
+MCP_ALLOW_INSECURE_LOOPBACK_REDIRECTS = (
+    DEBUG and env_bool('MCP_ALLOW_INSECURE_LOOPBACK_REDIRECTS', default=False)
+)
+MCP_DEBUG_LOOPBACK_REDIRECT_URIS = env_list('MCP_DEBUG_LOOPBACK_REDIRECT_URIS')
+if MCP_DEBUG_LOOPBACK_REDIRECT_URIS and not MCP_ALLOW_INSECURE_LOOPBACK_REDIRECTS:
+    raise ImproperlyConfigured(
+        'MCP_DEBUG_LOOPBACK_REDIRECT_URIS requires '
+        'MCP_ALLOW_INSECURE_LOOPBACK_REDIRECTS=true in DEBUG.'
+    )
+
+
+def _validate_absolute_mcp_url(name, value, *, expected_path=None):
+    parsed = urlparse(value)
+    if (
+        parsed.scheme not in {'http', 'https'}
+        or not parsed.netloc
+        or parsed.fragment
+        or parsed.params
+        or parsed.query
+        or parsed.username
+        or parsed.password
+    ):
+        raise ImproperlyConfigured(
+            f'{name} must be an absolute HTTP(S) URL without userinfo, params, query, or fragment.'
+        )
+    if not DEBUG and parsed.scheme != 'https':
+        raise ImproperlyConfigured(f'{name} must use HTTPS when DEBUG is disabled.')
+    if expected_path is not None and parsed.path != expected_path:
+        raise ImproperlyConfigured(f'{name} must use the exact path {expected_path!r}.')
+
+
+_validate_absolute_mcp_url('MCP_OAUTH_ISSUER', MCP_OAUTH_ISSUER, expected_path='')
+_validate_absolute_mcp_url('MCP_RESOURCE_URL', MCP_RESOURCE_URL, expected_path='/mcp')
+_validate_absolute_mcp_url(
+    'MCP_RESOURCE_METADATA_URL',
+    MCP_RESOURCE_METADATA_URL,
+    expected_path='/.well-known/oauth-protected-resource/mcp',
+)
+_mcp_issuer_origin = (
+    urlparse(MCP_OAUTH_ISSUER).scheme,
+    urlparse(MCP_OAUTH_ISSUER).netloc,
+)
+if (
+    urlparse(MCP_RESOURCE_URL).scheme,
+    urlparse(MCP_RESOURCE_URL).netloc,
+) != _mcp_issuer_origin:
+    raise ImproperlyConfigured('MCP_RESOURCE_URL must use the OAuth issuer origin.')
+if (
+    urlparse(MCP_RESOURCE_METADATA_URL).scheme,
+    urlparse(MCP_RESOURCE_METADATA_URL).netloc,
+) != _mcp_issuer_origin:
+    raise ImproperlyConfigured('MCP_RESOURCE_METADATA_URL must use the OAuth issuer origin.')
+
+OAUTH2_PROVIDER = {
+    'OAUTH2_VALIDATOR_CLASS': 'unconscious.mcp_oauth.oauth.StrictOAuth2Validator',
+    'SCOPES': {
+        'read': 'Read public and account-scoped maps, jobs, and anchor overlays.',
+        'write': 'Create and modify maps and anchors.',
+    },
+    'DEFAULT_SCOPES': ['read'],
+    'PKCE_REQUIRED': True,
+    'ROTATE_REFRESH_TOKEN': True,
+    'REFRESH_TOKEN_REUSE_PROTECTION': True,
+    'REFRESH_TOKEN_GRACE_PERIOD_SECONDS': 0,
+    'ACCESS_TOKEN_EXPIRE_SECONDS': 3600,
+    'REFRESH_TOKEN_EXPIRE_SECONDS': 30 * 24 * 60 * 60,
+    'AUTHORIZATION_CODE_EXPIRE_SECONDS': 300,
+    'ALLOWED_REDIRECT_URI_SCHEMES': (
+        ['https', 'http'] if MCP_ALLOW_INSECURE_LOOPBACK_REDIRECTS else ['https']
+    ),
+    'ALLOW_URI_WILDCARDS': False,
+    'ALLOW_LOCALHOST_LOOPBACK': False,
+    'REQUEST_APPROVAL_PROMPT': 'force',
+    'ERROR_RESPONSE_WITH_SCOPES': True,
+    'OIDC_ENABLED': False,
+    # DOT uses this setting as the RFC 8414 issuer even when OIDC is disabled.
+    'OIDC_ISS_ENDPOINT': MCP_OAUTH_ISSUER,
+    'OAUTH2_RESPONSE_TYPES_SUPPORTED': ['code'],
+    'OAUTH2_GRANT_TYPES_SUPPORTED': ['authorization_code', 'refresh_token'],
+    'OAUTH2_TOKEN_ENDPOINT_AUTH_METHODS_SUPPORTED': ['none'],
+    'OAUTH2_PROTECTED_RESOURCE_IDENTIFIER': MCP_RESOURCE_URL,
+    'OAUTH2_PROTECTED_RESOURCE_AUTHORIZATION_SERVERS': [MCP_OAUTH_ISSUER],
+    'OAUTH2_PROTECTED_RESOURCE_BEARER_METHODS_SUPPORTED': ['header'],
+    'OAUTH2_PROTECTED_RESOURCE_NAME': 'Unconscious Network MCP',
+    'RESOURCE_SERVER_TOKEN_RESOURCE_VALIDATOR': (
+        'unconscious.mcp_oauth.oauth.validate_exact_resource'
+    ),
+    'CIMD_ENABLED': True,
+    'CIMD_METADATA_FETCHER': 'unconscious.mcp_oauth.cimd.PublicClientMetadataFetcher',
+    'CIMD_REGISTRATION_PERMISSION_CLASSES': (
+        'oauth2_provider.cimd.HostAllowlistCIMDPermission',
+    ),
+    'CIMD_ALLOWED_HOSTS': MCP_CIMD_ALLOWED_HOSTS,
+    'DCR_ENABLED': MCP_DCR_ENABLED,
+    'DCR_REGISTRATION_PERMISSION_CLASSES': (
+        'oauth2_provider.dcr.AllowAllDCRPermission',
+    ),
+    'DCR_REGISTRATION_TOKEN_EXPIRE_SECONDS': 24 * 60 * 60,
+    'COMPLIANT_BCP_RFC9700_IMPLICIT_GRANT': True,
+    'COMPLIANT_BCP_RFC9700_PASSWORD_GRANT': True,
+    'COMPLIANT_BCP_RFC9700_PKCE_METHOD': True,
+    'COMPLIANT_BCP_RFC9700_ACCESS_TOKEN_TRANSPORT': True,
+    'COMPLIANT_BCP_RFC9700_AUTHZ_RESPONSE_ISS': True,
+    'COMPLIANT_BCP_RFC9700_TOKEN_STORAGE': True,
+    'COMPLIANT_BCP_RFC9700_REFRESH_TOKEN': True,
+    'COMPLIANT_BCP_RFC9700_REDIRECT_URI_SCHEME': True,
+    'COMPLIANT_BCP_RFC9700_REDIRECT_URI_MATCHING': True,
+    'COMPLIANT_BCP_RFC9700_PKCE_REQUIRED': True,
+}
 
 
 # Database
@@ -304,3 +434,30 @@ if not DEBUG and EMAIL_BACKEND == 'django_ses.SESBackend':
             'django_ses.SESBackend requires production SES settings: '
             + ', '.join(missing_ses_settings)
         )
+
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'filters': {
+        'redact_oauth_credentials': {
+            '()': 'unconscious.mcp_oauth.logging.OAuthCredentialRedactionFilter',
+        },
+    },
+    'handlers': {
+        'console': {
+            'class': 'logging.StreamHandler',
+            'filters': ['redact_oauth_credentials'],
+        },
+    },
+    'root': {
+        'handlers': ['console'],
+        'level': os.environ.get('DJANGO_LOG_LEVEL', 'INFO'),
+    },
+    'loggers': {
+        'uvicorn.access': {
+            'handlers': ['console'],
+            'level': os.environ.get('UVICORN_ACCESS_LOG_LEVEL', 'INFO'),
+            'propagate': False,
+        },
+    },
+}
