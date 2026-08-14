@@ -116,6 +116,10 @@ class GraphInputError(ValueError):
     pass
 
 
+class DraftRevisionError(GraphInputError):
+    pass
+
+
 class OpenAISetupError(RuntimeError):
     pass
 
@@ -2539,7 +2543,7 @@ def _public_graph_node(node: Any) -> dict[str, Any]:
     return payload
 
 
-def graph_json_for_version(version: ConceptMapVersion) -> dict[str, Any]:
+def base_graph_json_for_version(version: ConceptMapVersion) -> dict[str, Any]:
     node_records = [
         {
             "index": index,
@@ -2554,6 +2558,13 @@ def graph_json_for_version(version: ConceptMapVersion) -> dict[str, Any]:
         for index, node in enumerate(version.nodes.all().order_by("id"))
     ]
     graph = strict_graph_json_payload(version.graph_json, node_records, include_descriptions=True)
+    from .anchors import base_graph_payload
+
+    return base_graph_payload(graph)
+
+
+def graph_json_for_version(version: ConceptMapVersion) -> dict[str, Any]:
+    graph = base_graph_json_for_version(version)
     from .anchors import graph_with_default_anchor
 
     graph, _active_anchor = graph_with_default_anchor(
@@ -2575,9 +2586,15 @@ def create_map_draft_from_seed(
     seed: str,
     anchor: str | None = "",
     progress_callback: ProgressCallback | None = None,
+    treat_as_brief: bool = False,
 ) -> ConceptMap:
     seed = validate_map_brief(seed)
-    draft = generate_seed_draft(seed, anchor="", progress_callback=progress_callback)
+    draft = generate_seed_draft(
+        seed,
+        anchor="",
+        progress_callback=progress_callback,
+        treat_as_brief=treat_as_brief,
+    )
     concept_map = ConceptMap.objects.create(
         owner=owner,
         draft_title=draft["title"],
@@ -2710,6 +2727,7 @@ def update_map_draft_from_seed(
     anchor: str | None = None,
     progress_callback: ProgressCallback | None = None,
     treat_as_brief: bool = False,
+    expected_draft_updated_at=None,
 ) -> ConceptMap:
     seed = validate_map_brief(seed)
     draft = generate_seed_draft(
@@ -2718,29 +2736,31 @@ def update_map_draft_from_seed(
         progress_callback=progress_callback,
         treat_as_brief=treat_as_brief,
     )
-    concept_map.draft_title = draft["title"]
-    concept_map.draft_brief = seed
-    concept_map.draft_raw_input = draft["raw_input"]
-    concept_map.draft_expand = draft["expand"]
-    concept_map.draft_model_metadata = draft["model_metadata"]
-    concept_map.draft_graph_json = draft["graph_json"]
-    concept_map.draft_node_records = draft["node_records"]
-    concept_map.draft_edge_records = draft["edge_records"]
-    concept_map.draft_updated_at = timezone.now()
-    concept_map.save(
-        update_fields=[
-            "draft_title",
-            "draft_brief",
-            "draft_raw_input",
-            "draft_expand",
-            "draft_model_metadata",
-            "draft_graph_json",
-            "draft_node_records",
-            "draft_edge_records",
-            "draft_updated_at",
-            "updated_at",
-        ]
-    )
+    with transaction.atomic():
+        concept_map = _draft_write_target(concept_map, expected_draft_updated_at)
+        concept_map.draft_title = draft["title"]
+        concept_map.draft_brief = seed
+        concept_map.draft_raw_input = draft["raw_input"]
+        concept_map.draft_expand = draft["expand"]
+        concept_map.draft_model_metadata = draft["model_metadata"]
+        concept_map.draft_graph_json = draft["graph_json"]
+        concept_map.draft_node_records = draft["node_records"]
+        concept_map.draft_edge_records = draft["edge_records"]
+        concept_map.draft_updated_at = timezone.now()
+        concept_map.save(
+            update_fields=[
+                "draft_title",
+                "draft_brief",
+                "draft_raw_input",
+                "draft_expand",
+                "draft_model_metadata",
+                "draft_graph_json",
+                "draft_node_records",
+                "draft_edge_records",
+                "draft_updated_at",
+                "updated_at",
+            ]
+        )
     if anchor is not None:
         from .anchors import upsert_legacy_owner_anchor
 
@@ -2756,6 +2776,9 @@ def update_map_draft_from_terms(
     expand_with_ai: bool = False,
     anchor: str | None = None,
     progress_callback: ProgressCallback | None = None,
+    expected_draft_updated_at=None,
+    title_override: str | None = None,
+    clear_brief: bool = False,
 ) -> ConceptMap:
     terms = dedupe_terms(terms)
     validate_term_count(terms)
@@ -2791,16 +2814,21 @@ def update_map_draft_from_terms(
         client=openai_client,
         progress_callback=progress_callback,
     )
-    concept_map.draft_title = draft["title"]
-    concept_map.draft_raw_input = draft["raw_input"]
-    concept_map.draft_expand = expand_with_ai
-    concept_map.draft_model_metadata = draft["model_metadata"]
-    concept_map.draft_graph_json = draft["graph_json"]
-    concept_map.draft_node_records = draft["node_records"]
-    concept_map.draft_edge_records = draft["edge_records"]
-    concept_map.draft_updated_at = timezone.now()
-    concept_map.save(
-        update_fields=[
+    with transaction.atomic():
+        concept_map = _draft_write_target(concept_map, expected_draft_updated_at)
+        concept_map.draft_title = (
+            normalize_title(title_override) if title_override is not None else draft["title"]
+        )
+        if clear_brief:
+            concept_map.draft_brief = ""
+        concept_map.draft_raw_input = draft["raw_input"]
+        concept_map.draft_expand = expand_with_ai
+        concept_map.draft_model_metadata = draft["model_metadata"]
+        concept_map.draft_graph_json = draft["graph_json"]
+        concept_map.draft_node_records = draft["node_records"]
+        concept_map.draft_edge_records = draft["edge_records"]
+        concept_map.draft_updated_at = timezone.now()
+        update_fields = [
             "draft_title",
             "draft_raw_input",
             "draft_expand",
@@ -2811,7 +2839,9 @@ def update_map_draft_from_terms(
             "draft_updated_at",
             "updated_at",
         ]
-    )
+        if clear_brief:
+            update_fields.append("draft_brief")
+        concept_map.save(update_fields=update_fields)
     if anchor is not None:
         from .anchors import upsert_legacy_owner_anchor
 
@@ -2819,13 +2849,14 @@ def update_map_draft_from_terms(
     return concept_map
 
 
-@transaction.atomic
 def update_map_draft_from_sets(
     concept_map: ConceptMap,
     *,
     sets: list[Any],
     relationship_mode: str = DEFAULT_RELATIONSHIP_MODE,
     title: str | None = None,
+    expected_draft_updated_at=None,
+    clear_brief: bool = False,
 ) -> ConceptMap:
     terms = terms_from_set_entries(sets)
     draft_title = title if title is not None else concept_map.draft_title
@@ -2839,16 +2870,19 @@ def update_map_draft_from_sets(
         expansion_model_used=False,
         input_mode=INPUT_MODE_CONCEPT_LIST,
     )
-    concept_map.draft_title = draft["title"]
-    concept_map.draft_raw_input = draft["raw_input"]
-    concept_map.draft_expand = False
-    concept_map.draft_model_metadata = draft["model_metadata"]
-    concept_map.draft_graph_json = draft["graph_json"]
-    concept_map.draft_node_records = draft["node_records"]
-    concept_map.draft_edge_records = draft["edge_records"]
-    concept_map.draft_updated_at = timezone.now()
-    concept_map.save(
-        update_fields=[
+    with transaction.atomic():
+        concept_map = _draft_write_target(concept_map, expected_draft_updated_at)
+        concept_map.draft_title = draft["title"]
+        if clear_brief:
+            concept_map.draft_brief = ""
+        concept_map.draft_raw_input = draft["raw_input"]
+        concept_map.draft_expand = False
+        concept_map.draft_model_metadata = draft["model_metadata"]
+        concept_map.draft_graph_json = draft["graph_json"]
+        concept_map.draft_node_records = draft["node_records"]
+        concept_map.draft_edge_records = draft["edge_records"]
+        concept_map.draft_updated_at = timezone.now()
+        update_fields = [
             "draft_title",
             "draft_raw_input",
             "draft_expand",
@@ -2859,8 +2893,24 @@ def update_map_draft_from_sets(
             "draft_updated_at",
             "updated_at",
         ]
-    )
+        if clear_brief:
+            update_fields.append("draft_brief")
+        concept_map.save(update_fields=update_fields)
     return concept_map
+
+
+def _draft_write_target(
+    concept_map: ConceptMap,
+    expected_draft_updated_at,
+) -> ConceptMap:
+    if expected_draft_updated_at is None:
+        return concept_map
+    locked = ConceptMap.objects.select_for_update().get(pk=concept_map.pk)
+    if locked.draft_updated_at != expected_draft_updated_at:
+        raise DraftRevisionError(
+            "The draft changed before generation finished. Reload it and try again."
+        )
+    return locked
 
 
 @transaction.atomic

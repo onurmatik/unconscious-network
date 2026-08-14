@@ -171,6 +171,7 @@ def _job_payload(job: MapGenerationJob, request_user) -> dict:
         "status": job.status,
         "progress": job.progress,
         "message": job.message,
+        "error_code": job.error_code,
         "error": job.error,
         "status_url": f"/api/map-generation-jobs/{job.id}/",
         "redirect_url": "",

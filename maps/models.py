@@ -99,6 +99,7 @@ class MapGenerationJob(models.Model):
     progress = models.PositiveSmallIntegerField(default=0)
     message = models.CharField(max_length=240, default="Waiting to start...")
     input_payload = models.JSONField(default=dict)
+    error_code = models.CharField(max_length=64, blank=True)
     error = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     started_at = models.DateTimeField(null=True, blank=True)
@@ -142,6 +143,43 @@ class MapCreationReservation(models.Model):
     def __str__(self):
         state = "consumed" if self.concept_map_id else "reserved"
         return f"{self.owner}: {state}"
+
+
+class AgentMutationReceipt(models.Model):
+    STATE_PENDING = "pending"
+    STATE_COMPLETE = "complete"
+    STATE_CHOICES = (
+        (STATE_PENDING, "Pending"),
+        (STATE_COMPLETE, "Complete"),
+    )
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="agent_mutation_receipts",
+    )
+    tool_name = models.CharField(max_length=64)
+    idempotency_key = models.UUIDField()
+    request_hash = models.CharField(max_length=64)
+    state = models.CharField(max_length=12, choices=STATE_CHOICES, default=STATE_PENDING)
+    response_data = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("owner", "tool_name", "idempotency_key"),
+                name="unique_agent_mutation_idempotency_key",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=("created_at",), name="maps_agentm_created_312857_idx"),
+        ]
+
+    def __str__(self):
+        return f"{self.tool_name}: {self.idempotency_key}"
 
 
 class ConceptMapVersion(models.Model):
