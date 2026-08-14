@@ -1,0 +1,15 @@
+interface:
+  display_name: "Unconscious Network"
+  short_description: "Create and explore semantic concept maps"
+  default_prompt: "Use $unconscious-network to create and explore a semantic concept map."
+
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "unconscious-network"
+      description: "Create, inspect, publish, fork, and anchor semantic concept maps"
+      transport: "streamable_http"
+      url: "https://unconscious.network/mcp"
+
+policy:
+  allow_implicit_invocation: true
