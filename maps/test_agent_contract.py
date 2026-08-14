@@ -18,6 +18,7 @@ from .models import (
     AgentMutationReceipt,
     ConceptMap,
     MapAnchor,
+    MapCreationReservation,
     MapGenerationJob,
 )
 from .services import (
@@ -72,7 +73,7 @@ class AgentContractManifestTests(AgentContractTestCase):
         tools = {tool["name"]: tool for tool in manifest["tools"]}
 
         self.assertEqual(manifest["contract_version"], CONTRACT_VERSION)
-        self.assertEqual(len(tools), 13)
+        self.assertEqual(len(tools), 14)
         self.assertEqual(
             {
                 name
@@ -82,6 +83,8 @@ class AgentContractManifestTests(AgentContractTestCase):
             {"publish_map", "remove_map_draft_item", "delete_map_anchor"},
         )
         self.assertTrue(tools["search_maps"]["annotations"]["readOnlyHint"])
+        self.assertTrue(tools["get_account_capabilities"]["annotations"]["readOnlyHint"])
+        self.assertFalse(tools["get_account_capabilities"]["requiresConfirmation"])
         self.assertTrue(tools["replace_map_draft"]["annotations"]["destructiveHint"])
         self.assertTrue(tools["publish_map"]["annotations"]["openWorldHint"])
         self.assertIn("properties", tools["create_map"]["inputSchema"])
@@ -113,6 +116,54 @@ class AgentContractManifestTests(AgentContractTestCase):
 
 
 class AgentContractReadTests(AgentContractTestCase):
+    def test_account_capabilities_require_authentication(self):
+        result = invoke_tool(
+            "get_account_capabilities",
+            {},
+            actor=AnonymousUser(),
+        )
+
+        self.assertEqual(error_code(result), "AUTHENTICATION_REQUIRED")
+
+    def test_free_account_capabilities_expose_map_and_anchor_limits(self):
+        available = self.invoke("get_account_capabilities", {})
+        MapCreationReservation.objects.create(owner=self.owner)
+        reserved = self.invoke("get_account_capabilities", {})
+
+        self.assertEqual(
+            available["data"],
+            {
+                "plan": "free",
+                "maps": {
+                    "owned": 0,
+                    "limit": 1,
+                    "can_create": True,
+                    "active_generation_reservation": False,
+                },
+                "anchors": {"limit_per_user_per_map": 20},
+            },
+        )
+        self.assertFalse(reserved["data"]["maps"]["can_create"])
+        self.assertTrue(reserved["data"]["maps"]["active_generation_reservation"])
+
+    def test_pro_account_capabilities_have_no_map_limit_or_billing_leakage(self):
+        self.create_draft()
+        profile = self.owner.profile
+        profile.stripe_subscription_id = "sub_secret_agent_contract"
+        profile.stripe_product_id = "prod_secret_agent_contract"
+        profile.stripe_subscription_status = "active"
+        profile.save()
+
+        result = self.invoke("get_account_capabilities", {})
+        serialized = json.dumps(result)
+
+        self.assertEqual(result["data"]["plan"], "pro")
+        self.assertEqual(result["data"]["maps"]["owned"], 1)
+        self.assertIsNone(result["data"]["maps"]["limit"])
+        self.assertTrue(result["data"]["maps"]["can_create"])
+        self.assertNotIn("sub_secret_agent_contract", serialized)
+        self.assertNotIn("prod_secret_agent_contract", serialized)
+
     def test_search_combines_public_and_own_maps_without_leaking_other_drafts(self):
         own_private = self.create_draft(title="Private Memory Atlas", items="memory\ndream\ncity")
         public_map = self.create_draft(
@@ -245,6 +296,62 @@ class AgentContractReadTests(AgentContractTestCase):
 
 
 class AgentContractMutationTests(AgentContractTestCase):
+    def test_free_map_quota_blocks_create_and_fork(self):
+        source = self.create_draft()
+        version = publish_map(source)
+
+        create_result = self.invoke(
+            "create_map",
+            {
+                "source": {"kind": "concepts", "items": ["memory", "dream"]},
+                "idempotency_key": str(uuid4()),
+            },
+        )
+        fork_result = self.invoke(
+            "fork_map_version",
+            {
+                "map_id": str(source.public_id),
+                "version_number": version.version_number,
+                "idempotency_key": str(uuid4()),
+            },
+        )
+
+        self.assertEqual(error_code(create_result), "UPGRADE_REQUIRED")
+        self.assertEqual(error_code(fork_result), "UPGRADE_REQUIRED")
+        self.assertEqual(ConceptMap.objects.filter(owner=self.owner).count(), 1)
+
+    @patch("maps.jobs.enqueue_map_generation_job")
+    def test_pro_map_quota_allows_create_and_fork(self, enqueue_job):
+        source = self.create_draft()
+        version = publish_map(source)
+        profile = self.owner.profile
+        profile.stripe_subscription_id = "sub_agent_pro"
+        profile.stripe_product_id = "prod_agent_pro"
+        profile.stripe_subscription_status = "active"
+        profile.save()
+
+        create_result = self.invoke(
+            "create_map",
+            {
+                "source": {"kind": "concepts", "items": ["memory", "dream"]},
+                "idempotency_key": str(uuid4()),
+            },
+        )
+        fork_result = self.invoke(
+            "fork_map_version",
+            {
+                "map_id": str(source.public_id),
+                "version_number": version.version_number,
+                "idempotency_key": str(uuid4()),
+            },
+        )
+
+        self.assertIn("job", create_result["data"])
+        self.assertIn("map", fork_result["data"])
+        self.assertEqual(ConceptMap.objects.filter(owner=self.owner).count(), 2)
+        self.assertFalse(MapCreationReservation.objects.filter(owner=self.owner).exists())
+        enqueue_job.assert_called_once()
+
     @patch("maps.jobs.enqueue_map_generation_job")
     def test_create_map_is_async_idempotent_and_detects_key_reuse(self, enqueue_job):
         key = str(uuid4())

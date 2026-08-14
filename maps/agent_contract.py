@@ -29,6 +29,7 @@ from pydantic import (
 )
 
 from .anchors import (
+    MAX_ANCHORS_PER_USER,
     AnchorConflictError,
     AnchorLimitError,
     AnchorPermissionError,
@@ -47,6 +48,7 @@ from .entitlements import (
     ProRequiredError,
     attach_reservation_to_job,
     create_with_entitlement,
+    entitlement_snapshot,
     release_map_creation,
     reserve_map_creation,
 )
@@ -144,6 +146,10 @@ MapSource = Annotated[
     BriefSource | ConceptsSource | SetsSource,
     Field(discriminator="kind"),
 ]
+
+
+class GetAccountCapabilitiesInput(ContractModel):
+    pass
 
 
 class SearchMapsInput(ContractModel):
@@ -265,6 +271,23 @@ class ContractErrorBody(ContractModel):
     message: str
     retryable: bool = False
     details: dict[str, Any] | None = None
+
+
+class MapCapabilities(ContractModel):
+    owned: int = Field(ge=0)
+    limit: int | None = Field(ge=1)
+    can_create: bool
+    active_generation_reservation: bool
+
+
+class AnchorCapabilities(ContractModel):
+    limit_per_user_per_map: int = Field(ge=1)
+
+
+class AccountCapabilitiesData(ContractModel):
+    plan: Literal["free", "pro"]
+    maps: MapCapabilities
+    anchors: AnchorCapabilities
 
 
 class SearchMapsData(ContractModel):
@@ -757,6 +780,27 @@ def _search_maps(payload: SearchMapsInput, actor) -> dict[str, Any]:
     return {"maps": results, "next_cursor": next_cursor}
 
 
+def _get_account_capabilities(
+    payload: GetAccountCapabilitiesInput,
+    actor,
+) -> dict[str, Any]:
+    _require_authentication(actor)
+    snapshot = entitlement_snapshot(actor)
+    is_pro = bool(snapshot["is_pro"])
+    return {
+        "plan": "pro" if is_pro else "free",
+        "maps": {
+            "owned": snapshot["map_count"],
+            "limit": None if is_pro else snapshot["map_limit"],
+            "can_create": snapshot["can_create_map"],
+            "active_generation_reservation": snapshot["has_active_reservation"],
+        },
+        "anchors": {
+            "limit_per_user_per_map": MAX_ANCHORS_PER_USER,
+        },
+    }
+
+
 def _get_map_tool(payload: GetMapInput, actor) -> dict[str, Any]:
     concept_map = _visible_map(payload.map_id, actor)
     context = _artifact_context(
@@ -1155,6 +1199,15 @@ def _delete_map_anchor(payload: DeleteMapAnchorInput, actor) -> dict[str, Any]:
 TOOLS: dict[str, ToolDefinition] = {
     definition.name: definition
     for definition in (
+        ToolDefinition(
+            "get_account_capabilities",
+            "Get account capabilities",
+            "Inspect the authenticated user's current Free or Pro map and anchor limits before planning work. This is a point-in-time snapshot; create_map and fork_map_version atomically recheck the shared map quota when called.",
+            GetAccountCapabilitiesInput,
+            _get_account_capabilities,
+            AccountCapabilitiesData,
+            {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False},
+        ),
         ToolDefinition(
             "search_maps",
             "Search maps",
