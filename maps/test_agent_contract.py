@@ -4,11 +4,15 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from django.contrib.auth.models import AnonymousUser, User
+from django.db import transaction
+from django.db.backends.postgresql.base import DatabaseWrapper
+from django.db.models.query import QuerySet
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from .agent_contract import (
     CONTRACT_VERSION,
+    _owned_map,
     draft_revision,
     get_tool_manifest,
     invoke_tool,
@@ -296,6 +300,43 @@ class AgentContractReadTests(AgentContractTestCase):
 
 
 class AgentContractMutationTests(AgentContractTestCase):
+    def test_owned_map_limits_postgres_lock_to_concept_map(self):
+        concept_map = self.create_draft()
+        captured = {}
+        select_for_update = QuerySet.select_for_update
+
+        def capture_lock(queryset, *args, **kwargs):
+            locked_queryset = select_for_update(queryset, *args, **kwargs)
+            captured["queryset"] = locked_queryset
+            captured["kwargs"] = kwargs
+            return locked_queryset
+
+        with patch.object(QuerySet, "select_for_update", new=capture_lock):
+            with transaction.atomic():
+                _owned_map(concept_map.public_id, self.owner, for_update=True)
+
+        postgres = DatabaseWrapper(
+            {
+                "NAME": "lock_compilation_test",
+                "USER": "",
+                "PASSWORD": "",
+                "HOST": "",
+                "PORT": "",
+                "OPTIONS": {},
+                "AUTOCOMMIT": False,
+                "TIME_ZONE": None,
+                "CONN_HEALTH_CHECKS": False,
+                "CONN_MAX_AGE": 0,
+            },
+            alias="lock_compilation_test",
+        )
+        postgres.get_autocommit = lambda: False
+        sql, _ = captured["queryset"].query.get_compiler(connection=postgres).as_sql()
+
+        self.assertEqual(captured["kwargs"], {"of": ("self",)})
+        self.assertIn("LEFT OUTER JOIN", sql)
+        self.assertIn('FOR UPDATE OF "maps_conceptmap"', sql)
+
     def test_free_map_quota_blocks_create_and_fork(self):
         source = self.create_draft()
         version = publish_map(source)

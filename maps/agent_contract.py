@@ -456,7 +456,7 @@ def _owned_map(map_id: UUID, actor, *, for_update: bool = False) -> ConceptMap:
         "forked_from_version__concept_map",
     )
     if for_update:
-        queryset = queryset.select_for_update()
+        queryset = queryset.select_for_update(of=("self",))
     concept_map = queryset.filter(public_id=map_id).first()
     if concept_map is None:
         raise AgentContractError("NOT_FOUND", "Map not found.")
