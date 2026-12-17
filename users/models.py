@@ -3,6 +3,24 @@ from django.core.validators import MinLengthValidator, RegexValidator
 from django.db import models
 
 
+class MagicLink(models.Model):
+    """At most one outstanding link per normalized address."""
+
+    email = models.EmailField(unique=True)
+    token_hash = models.CharField(max_length=64, unique=True)
+    issued_for = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.CASCADE)
+    destination = models.TextField()
+    expires_at = models.DateTimeField(db_index=True)
+
+
+class MagicLinkThrottle(models.Model):
+    """A bounded, rolling window shared by all application workers."""
+
+    key = models.CharField(max_length=64, primary_key=True)
+    attempts = models.JSONField(default=list)
+    expires_at = models.DateTimeField(db_index=True)
+
+
 class UserProfile(models.Model):
     PRO_ACCESS_STATUSES = frozenset({"active", "trialing", "past_due"})
 

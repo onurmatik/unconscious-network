@@ -338,6 +338,7 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 AUTHENTICATION_BACKENDS = [
     'django.contrib.auth.backends.ModelBackend',
+    # Keep sessions issued by the previous magic-link view working.
     'sesame.backends.ModelBackend',
 ]
 
@@ -345,6 +346,10 @@ LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'maps:index'
 
 SESAME_MAX_AGE = 600
+MAGIC_LINK_TTL = 600
+TURNSTILE_SITEKEY = os.environ.get('TURNSTILE_SITEKEY', '').strip()
+TURNSTILE_SECRETKEY = os.environ.get('TURNSTILE_SECRETKEY', '').strip()
+TURNSTILE_REQUIRED = not DEBUG or bool(TURNSTILE_SITEKEY or TURNSTILE_SECRETKEY)
 
 ACCOUNT_LOGIN_METHODS = {'email'}
 ACCOUNT_SIGNUP_FIELDS = ['email*']

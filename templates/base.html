@@ -101,7 +101,9 @@
     ::-webkit-scrollbar-thumb:hover { background: #A8A29E; }
   </style>
   {% block extra_head %}{% endblock %}
-<script defer src="https://sitehits.io/js/script.js" data-site-key="sh_WSm6ZW3KUd_b8U-_gWUZBs1F" data-api-url="https://sitehits.io/api/events"></script>
+  {% if not request.sitehits_excluded %}
+    <script defer src="https://sitehits.io/js/script.js" data-site-key="sh_WSm6ZW3KUd_b8U-_gWUZBs1F" data-api-url="https://sitehits.io/api/events"></script>
+  {% endif %}
 </head>
 <body class="flex min-h-screen flex-col antialiased">
   <header class="sticky top-0 z-50 h-16 border-b border-stone-200 bg-[#FBFBF9]/80 px-4 backdrop-blur-md sm:px-6">

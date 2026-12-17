@@ -1,5 +1,10 @@
 {% extends "base.html" %}
 {% block title %}{% if is_signup %}Create an account{% else %}Sign in{% endif %} - Unconscious Network{% endblock %}
+{% block extra_head %}
+  {% if turnstile_sitekey and not sent %}
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+  {% endif %}
+{% endblock %}
 
 {% block content %}
   <section class="mx-auto w-full max-w-md px-5 py-12" aria-labelledby="auth-title">
@@ -46,6 +51,10 @@
                    placeholder="you@example.com">
             {% if email_error %}<p id="email-error" class="mt-2 text-sm text-rose-700" role="alert">{{ email_error }}</p>{% endif %}
           </div>
+          {% if turnstile_sitekey %}
+            <div class="cf-turnstile" data-sitekey="{{ turnstile_sitekey }}" data-action="{{ turnstile_action }}" data-size="flexible"></div>
+            <noscript>Enable JavaScript to complete the security check.</noscript>
+          {% endif %}
           <button class="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-stone-900 px-4 font-medium text-white transition-colors hover:bg-stone-800" type="submit">
             <i data-lucide="mail"></i>
             Send magic link

@@ -315,8 +315,68 @@ def bootstrap_existing_non_git_dir(c, repo_url: str) -> None:
     debug(f"Left one-time bootstrap backup at {backup_dir}")
 
 
+def deploy_app_only(c, domain):
+    """Activate a fast-forward app release with unchanged runtime and additive tables."""
+    revision = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=PROJECT_ROOT, text=True
+    ).strip()
+
+    def app(command):
+        return run_as_app_user(c, command, cwd=PROJECT_DIR)
+
+    run_git_command(c, "fetch origin main --prune", cwd=PROJECT_DIR, use_token=bool(GITHUB_TOKEN))
+    previous = app("git rev-parse HEAD").stdout.strip()
+    app(
+        f"test \"$(git branch --show-current)\" = main && "
+        f"test \"$(git rev-parse origin/main)\" = {quote(revision)} && "
+        f"git merge-base --is-ancestor HEAD {quote(revision)} && "
+        f"git diff --quiet HEAD && git diff --quiet HEAD {quote(revision)} -- "
+        "requirements.txt static frontend && "
+        f"{quote(PYTHON_BIN)} manage.py migrate --check"
+    )
+    # Use a disposable snapshot for the checks and migration. Running workers
+    # continue using the old checkout, which is compatible with new tables.
+    stage = app("mktemp -d").stdout.strip()
+    try:
+        app(
+            f"set -o pipefail && git archive {quote(revision)} -- manage.py maps users "
+            f"unconscious templates static .deploy/scripts/check_additive.py | tar -x -C {quote(stage)} && "
+            f"ln -s {quote(ENV_FILE)} {quote(stage)}/.env && cd {quote(stage)} && "
+            f"{quote(PYTHON_BIN)} manage.py check && "
+            f"{quote(PYTHON_BIN)} manage.py shell < .deploy/scripts/check_additive.py && "
+            f"{quote(PYTHON_BIN)} manage.py migrate --noinput && "
+            f"{quote(PYTHON_BIN)} manage.py migrate --check"
+        )
+    finally:
+        if stage.startswith("/tmp/tmp.") and "/" not in stage[5:]:
+            app(f"rm -rf -- {quote(stage)}")
+
+    socket = quote(f"app@{PROJECT_NAME}.socket")
+    service = quote(f"app@{PROJECT_NAME}.service")
+
+    def activate(target, *, rollback=False):
+        c.sudo(f"systemctl stop {socket} {service}")
+        command = "reset --keep" if rollback else "merge --ff-only"
+        app(f"git {command} {quote(target)} && test \"$(git rev-parse HEAD)\" = {quote(target)}")
+        c.sudo(f"systemctl start {socket}")
+        # A request activates this socket-managed service (RefuseManualStart=yes).
+        c.run(
+            f"curl -fsS --max-time 30 --resolve {quote(domain + ':443:127.0.0.1')} "
+            f"{quote('https://' + domain + '/accounts/login/')} -o /dev/null"
+        )
+        c.sudo(f"systemctl is-active --quiet {socket} && systemctl is-active --quiet {service}")
+        app(f"{quote(PYTHON_BIN)} manage.py migrate --check")
+
+    try:
+        activate(revision)
+    except Exception:
+        debug(f"Activation failed. Restoring {previous} with the compatible additive schema.")
+        activate(previous, rollback=True)
+        raise
+
+
 @task
-def deploy(c):
+def deploy(c, app_only=False):
     """Deploy the project to the server."""
     key_filename = require_env(*ENV_KEY_FILENAME)
     host = require_env(*ENV_HOST)
@@ -336,6 +396,18 @@ def deploy(c):
     )
 
     ensure_project_dir(c)
+    lock = quote(f"/run/lock/{PROJECT_NAME}.deploy")
+    c.sudo(f"mkdir {lock}")
+    try:
+        if app_only:
+            deploy_app_only(c, domain_name)
+        else:
+            deploy_full(c, repo_url, frontend_build_env)
+    finally:
+        c.sudo(f"rmdir {lock}")
+
+
+def deploy_full(c, repo_url, frontend_build_env):
 
     repo_has_git = c.run(f"test -d {PROJECT_DIR}/.git", warn=True).ok
     debug(f"Repo exists on server: {repo_has_git}")

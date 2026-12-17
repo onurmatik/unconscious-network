@@ -2,6 +2,7 @@ import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import PurePosixPath
+from urllib.parse import unquote
 
 import requests
 from django.conf import settings
@@ -69,6 +70,7 @@ _DOCUMENT_CONTENT_TYPES = {
     "text/xml",
 }
 _URL_PATTERN = re.compile(r"https?://\S+", re.IGNORECASE)
+_PRIVATE_QUERY = re.compile(r"(?:^|[?&])(?:sesame|token|access_token|id_token|code)=", re.I)
 
 
 class SiteHitsBotMiddleware:
@@ -76,6 +78,12 @@ class SiteHitsBotMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
+        # Apply the same exclusion to the browser script and the server-side event.
+        path = "/" + request.path_info.casefold().lstrip("/")
+        request.sitehits_excluded = (
+            path.startswith(("/accounts/", "/o/", f"/{settings.ADMIN_URL.casefold()}"))
+            or bool(_PRIVATE_QUERY.search(unquote(request.META.get("QUERY_STRING", ""))))
+        )
         response = self.get_response(request)
 
         try:
@@ -94,7 +102,7 @@ class SiteHitsBotMiddleware:
 
 
 def _should_track(request, response):
-    if not getattr(settings, "SITEHITS_BOT_TRACKING_ENABLED", True):
+    if request.sitehits_excluded or not settings.SITEHITS_BOT_TRACKING_ENABLED:
         return False
     if request.method not in {"GET", "HEAD"}:
         return False

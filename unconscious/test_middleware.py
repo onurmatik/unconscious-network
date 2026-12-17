@@ -42,6 +42,13 @@ class SiteHitsBotMiddlewareTests(SimpleTestCase):
 
     def test_excludes_apis_framework_internals_and_static_assets(self):
         for path in (
+            "/accounts/login/",
+            "/accounts/signup/",
+            "/accounts/magic-link/?sesame=example",
+            "/accounts/profile/handle/",
+            "/o/authorize/?code=example",
+            "/maps/example/?token=example",
+            "/maps/example/?next=%2Faccounts%2Fmagic-link%2F%3Fsesame%3Dexample",
             "/api/maps/",
             "/admin/login/",
             "/static/maps/graph.js",

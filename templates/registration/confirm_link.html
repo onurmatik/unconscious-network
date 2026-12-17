@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Confirm sign-in - Unconscious Network</title>
+  <style nonce="{{ nonce }}">
+    body { margin: 0; padding: 12vh 1rem; background: #fbfbf9; color: #1c1917; font: 1rem/1.5 system-ui, sans-serif; }
+    main { max-width: 22rem; margin: auto; padding: 2rem; border: 1px solid #e7e5e4; border-radius: 1rem; background: white; }
+    h1 { font: 2rem/1.2 Georgia, serif; margin: 0 0 1.5rem; }
+    button { background: #1c1917; color: white; border: 0; border-radius: .75rem; padding: .9rem; width: 100%; font: inherit; cursor: pointer; }
+    a { color: #0f766e; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Unconscious Network</h1>
+    <form method="post" action="{% url 'users:magic_login' %}" hidden>
+      {% csrf_token %}
+      <input type="hidden" name="token">
+      <button type="submit">Confirm sign-in</button>
+    </form>
+    <div id="invalid" hidden>
+      <p>That sign-in link is invalid or has expired.</p>
+      <a href="{% url 'login' %}">Request a new link</a>
+    </div>
+    <noscript>Enable JavaScript and reopen the link in your email.</noscript>
+  </main>
+  <script nonce="{{ nonce }}">
+    const token = location.hash.slice(1);
+    history.replaceState(null, "", location.pathname);
+    if (/^[A-Za-z0-9_-]{43}$/.test(token)) {
+      const form = document.querySelector("form");
+      form.elements.token.value = token;
+      form.hidden = false;
+    } else {
+      document.getElementById("invalid").hidden = false;
+    }
+  </script>
+</body>
+</html>

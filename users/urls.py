@@ -6,7 +6,7 @@ app_name = "users"
 
 urlpatterns = [
     path("signup/", auth.signup_view, name="signup"),
-    path("magic-link/", auth.UnconsciousSesameLoginView.as_view(), name="magic_login"),
+    path("magic-link/", auth.magic_login, name="magic_login"),
     path("profile/handle/", auth.handle_setup, name="handle_setup"),
     path("billing/checkout/", views.checkout, name="checkout"),
     path("billing/portal/", views.portal, name="portal"),

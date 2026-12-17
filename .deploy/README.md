@@ -4,6 +4,14 @@ fab deploy
 
 # Deploy will upload ../.env-prod (preferred) or ../.env to /srv/apps/{PROJECT_NAME}/.env
 
+For an existing socket-activated production checkout, use `fab deploy --app-only`
+when the runtime, dependencies, static assets and server environment are unchanged.
+It checks that the local revision matches the fetched main branch, stages the
+code separately and permits only pending migrations that create tables. It
+switches the checkout after migration, starts the socket and checks login over
+HTTPS. A failed activation restores the previous revision, leaving additive
+tables in place. Both deploy modes use the same server lock.
+
 # Files
 - `.credentials.env`: GitHub App credentials used by `scripts/get_github_app_token.py`
 - `deploy.env`: per-project deploy config (PROJECT_NAME, GITHUB_APP_REPO, DEPLOY_HOST, DOMAIN, etc.)
@@ -29,6 +37,8 @@ AWS_SES_CONFIGURATION_SET=
 DEFAULT_FROM_EMAIL=Unconscious Network <hello@unconscious.network>
 # Optional; defaults to 10 years.
 DJANGO_SESSION_COOKIE_AGE=315360000
+TURNSTILE_SITEKEY=
+TURNSTILE_SECRETKEY=
 ```
 
 SES-specific credentials take precedence over the existing `AWS_ACCESS_KEY_ID`,
@@ -36,6 +46,27 @@ SES-specific credentials take precedence over the existing `AWS_ACCESS_KEY_ID`,
 as fallbacks. The SES region must contain the verified `unconscious.network`
 domain identity, and the IAM principal needs permission to send through SES.
 Confirm that the SES account has production sending access before launch.
+
+Register the production hostname in Cloudflare Turnstile. Both forms require
+server verification in production. Local development with DEBUG enabled skips
+the challenge only when both keys are absent. The proxy must overwrite
+`X-Real-IP` with `$remote_addr` and connect via a Unix socket or loopback.
+
+The login and signup endpoints share limits of 10 attempts per IP in 10
+minutes and 3 per address per hour, with a 60-second cooldown per address.
+Only the latest link is valid. Its fragment is removed from browser history
+and submitted in a CSRF-protected POST after confirmation. A pending link
+expires after 10 minutes. Expired link and throttle rows are pruned on later
+requests. Existing user accounts are unaffected.
+
+## Nginx
+
+Install `nginx/unconsciousnetwork-logging.conf` in `/etc/nginx/conf.d/` and
+`nginx/unconsciousnetwork-auth.conf` in `/etc/nginx/snippets/`. Include the
+latter in both server blocks for unconscious.network. Test with `nginx -t`
+before reloading. The site logs request paths without query strings and strips
+query strings from referrers. Old magic links with query parameters redirect
+to a fresh sign-in request. Keep request bodies out of all logs.
 
 # MCP and OAuth process
 

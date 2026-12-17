@@ -1,32 +1,40 @@
 import logging
+import secrets
 from urllib.parse import urlencode
 
-from allauth.account.models import EmailAddress
 from django.conf import settings
-from django.contrib.auth import get_user_model
+from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.core.mail import EmailMultiAlternatives
 from django.core.validators import validate_email
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError
 from django.http import HttpResponseNotAllowed
 from django.shortcuts import redirect, render
 from django.templatetags.static import static
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
-from sesame.utils import get_parameters
-from sesame.views import LoginView as SesameLoginView
+from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
+from django.views.decorators.http import require_http_methods
 
 from .forms import HandleForm
-from .identity import new_internal_username
+from .magic_links import (
+    TURNSTILE_ACTION,
+    AccountEmailConflict,
+    VerificationUnavailable,
+    client_ip,
+    issue_link,
+    redeem_link,
+    retry_after,
+    token_hash,
+    verify_turnstile,
+)
+from .models import MagicLink
 
 
 logger = logging.getLogger(__name__)
-
-
-class AccountEmailConflict(Exception):
-    pass
 
 
 def _safe_next(request, value, *, default_route):
@@ -60,38 +68,28 @@ def _auth_context(request, *, default_route, email="", email_error="", sent=Fals
         "email_error": email_error,
         "sent": sent,
         "auth_error": auth_errors.get(error_code, ""),
+        "turnstile_sitekey": settings.TURNSTILE_SITEKEY if settings.TURNSTILE_REQUIRED else "",
+        "turnstile_action": TURNSTILE_ACTION,
     }
 
 
-def _find_or_create_user(email):
-    User = get_user_model()
-    with transaction.atomic():
-        matches = list(
-            User.objects.select_for_update().filter(email__iexact=email).order_by("pk")[:2]
-        )
-        if len(matches) > 1:
-            raise AccountEmailConflict
-        if matches:
-            user = matches[0]
-            if user.email != email:
-                user.email = email
-                user.save(update_fields=["email"])
-        else:
-            user = User(username=new_internal_username(), email=email)
-            user.set_unusable_password()
-            user.save()
-
-        EmailAddress.objects.filter(user=user, primary=True).exclude(email__iexact=email).update(
-            primary=False
-        )
-        EmailAddress.objects.update_or_create(
-            user=user,
-            email__iexact=email,
-            defaults={"email": email, "primary": True},
-        )
-        return user
+def _send_magic_link(request, email, token):
+    # Fragments stay in the browser. Only the confirmation POST carries the secret.
+    login_url = request.build_absolute_uri(reverse("users:magic_login")) + "#" + token
+    logo_path = "/" + static("maps/favicon.svg").lstrip("/")
+    context = {"login_url": login_url, "logo_url": request.build_absolute_uri(logo_path)}
+    message = EmailMultiAlternatives(
+        "Your Unconscious Network sign-in link",
+        render_to_string("email/magic_link.txt", context),
+        settings.DEFAULT_FROM_EMAIL,
+        [email],
+    )
+    message.attach_alternative(render_to_string("email/magic_link.html", context), "text/html")
+    return message.send() == 1
 
 
+@sensitive_post_parameters("email", "cf-turnstile-response")
+@never_cache
 def _auth_entry(request, *, default_route):
     next_url = _safe_next(
         request,
@@ -112,83 +110,55 @@ def _auth_entry(request, *, default_route):
         )
 
     email = request.POST.get("email", "").strip().lower()
+
+    def error(message, status=400, *, wait=0):
+        context = _auth_context(request, default_route=default_route, email=email, email_error=message)
+        response = render(request, "registration/login.html", context, status=status)
+        if wait:
+            response["Retry-After"] = str(wait)
+        return response
+
+    address = client_ip(request)
+    wait = retry_after("ip", address, limit=10, window=600)
+    if wait:
+        return error("Too many requests. Try again later.", 429, wait=wait)
     try:
         validate_email(email)
     except ValidationError:
-        return render(
-            request,
-            "registration/login.html",
-            _auth_context(
-                request,
-                default_route=default_route,
-                email=email,
-                email_error="Enter a valid email address.",
-            ),
-            status=400,
-        )
+        return error("Enter a valid email address.")
+    if len(email) > 254:
+        return error("Enter a valid email address.")
 
     try:
-        user = _find_or_create_user(email)
+        if not verify_turnstile(request, address):
+            return error("Complete the security check and try again.")
+    except VerificationUnavailable:
+        logger.warning("Turnstile verification unavailable")
+        return error("The security check is unavailable. Try again shortly.", 503)
+
+    wait = retry_after("email", email, limit=3, window=3600, cooldown=60)
+    if wait:
+        return error("A link was requested recently. Check your inbox or try again later.", 429, wait=wait)
+    try:
+        token = issue_link(email, next_url)
     except AccountEmailConflict:
         logger.error("Magic-link request found multiple local users for one email")
-        return render(
-            request,
-            "registration/login.html",
-            _auth_context(
-                request,
-                default_route=default_route,
-                email=email,
-                email_error="We could not send the link. Contact support or try another email.",
-            ),
-            status=503,
-        )
+        return error("We could not send the link. Contact support or try another email.", 503)
 
-    parameters = get_parameters(user)
-    parameters["next"] = _handle_setup_url(next_url)
-    parameters["destination"] = next_url
-    login_url = request.build_absolute_uri(
-        f"{reverse('users:magic_login')}?{urlencode(parameters)}"
-    )
-    logo_path = "/" + static("maps/favicon.svg").lstrip("/")
-    email_context = {
-        "login_url": login_url,
-        "logo_url": request.build_absolute_uri(logo_path),
-    }
-    try:
-        message = EmailMultiAlternatives(
-            "Your Unconscious Network sign-in link",
-            render_to_string("email/magic_link.txt", email_context),
-            settings.DEFAULT_FROM_EMAIL,
-            [email],
-        )
-        message.attach_alternative(
-            render_to_string("email/magic_link.html", email_context),
-            "text/html",
-        )
-        message.send()
-    except Exception:
-        logger.exception("Could not send magic-link email for user %s", user.pk)
-        return render(
-            request,
-            "registration/login.html",
-            _auth_context(
-                request,
-                default_route=default_route,
-                email=email,
-                email_error="We could not send the link. Try again in a moment.",
-            ),
-            status=503,
-        )
+    if token is not None:
+        try:
+            sent = _send_magic_link(request, email, token)
+        except Exception as exc:
+            logger.error("Magic-link delivery failed (%s)", type(exc).__name__)
+            sent = False
+        if not sent:
+            MagicLink.objects.filter(token_hash=token_hash(token)).delete()
+            return error("We could not send the link. Try again in a moment.", 503)
 
     return render(
         request,
         "registration/login.html",
-        _auth_context(
-            request,
-            default_route=default_route,
-            email=email,
-            sent=True,
-        ),
+        _auth_context(request, default_route=default_route, email=email, sent=True),
     )
 
 
@@ -200,24 +170,35 @@ def signup_view(request):
     return _auth_entry(request, default_route="maps:new")
 
 
-class UnconsciousSesameLoginView(SesameLoginView):
-    max_age = 600
-
-    def login_failed(self):
-        destination = _safe_next(
-            self.request,
-            self.request.GET.get("destination"),
-            default_route="maps:index",
+@sensitive_post_parameters("token")
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+def magic_login(request):
+    invalid = reverse("login") + "?auth_error=invalid-link"
+    if request.method != "POST":
+        if request.GET:
+            return redirect(invalid)
+        nonce = secrets.token_urlsafe(18)
+        response = render(request, "registration/confirm_link.html", {"nonce": nonce})
+        # Keep the same-origin Origin header for Django's CSRF check on POST.
+        response["Referrer-Policy"] = "same-origin"
+        response["Content-Security-Policy"] = (
+            f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
+            "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
         )
-        query = urlencode({"next": destination, "auth_error": "invalid-link"})
-        return redirect(f"{reverse('login')}?{query}")
+        return response
 
-    def login_success(self):
-        EmailAddress.objects.filter(
-            user=self.request.user,
-            email__iexact=self.request.user.email,
-        ).update(verified=True, primary=True)
-        return super().login_success()
+    try:
+        result = redeem_link(request.POST.get("token", ""))
+    except (AccountEmailConflict, IntegrityError):
+        logger.warning("Magic-link redemption failed due to an account conflict")
+        return redirect(invalid)
+    if result is None:
+        return redirect(invalid)
+    user, destination = result
+    login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+    destination = _safe_next(request, destination, default_route="maps:index")
+    return redirect(_handle_setup_url(destination))
 
 
 @login_required
