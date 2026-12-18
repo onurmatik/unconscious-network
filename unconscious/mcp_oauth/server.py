@@ -15,10 +15,12 @@ from mcp.server.mcpserver import MCPServer
 from oauth2_provider.models import AbstractApplication, get_access_token_model
 
 from maps.agent_contract import get_tool_manifest, invoke_tool
+from unconscious.db import run_db_task
 
 from .policy import security_schemes
 
 
+_run_db_task = sync_to_async(run_db_task, thread_sensitive=True)
 current_actor: ContextVar[Any | None] = ContextVar('mcp_current_actor', default=None)
 current_access_token: ContextVar[MCPAccessToken | None] = ContextVar(
     'mcp_current_access_token', default=None
@@ -74,7 +76,7 @@ class DjangoTokenVerifier:
             )
             return VerifiedPrincipal(actor=token.user, access_token=access_token)
 
-        return await sync_to_async(load_principal, thread_sensitive=True)()
+        return await _run_db_task(load_principal)
 
 
 class UnconsciousMCPServer(MCPServer):
@@ -103,7 +105,8 @@ class UnconsciousMCPServer(MCPServer):
 
     async def call_tool(self, name, arguments, context=None):
         actor = current_actor.get()
-        result = await sync_to_async(invoke_tool, thread_sensitive=True)(
+        result = await _run_db_task(
+            invoke_tool,
             name,
             arguments,
             actor=actor,

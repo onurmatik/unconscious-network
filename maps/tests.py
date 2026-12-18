@@ -6,10 +6,11 @@ from copy import deepcopy
 from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import patch
+from uuid import uuid4
 
 from PIL import Image
 from django.contrib.auth.models import User
-from django.db import IntegrityError, transaction
+from django.db import DatabaseError, IntegrityError, transaction
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -24,7 +25,7 @@ from .anchors import (
     graph_with_default_anchor,
     set_default_anchor,
 )
-from .jobs import run_map_generation_job
+from .jobs import enqueue_map_generation_job, run_map_generation_job
 from .models import (
     ConceptMap,
     ConceptMapVersion,
@@ -1553,6 +1554,20 @@ class MapApiTests(TestCase):
         self.assertIsNone(payload["result"])
         enqueue_job.assert_called_once_with(job.id)
 
+    def test_already_claimed_job_keeps_the_callers_transaction_open(self):
+        job = MapGenerationJob.objects.create(
+            owner=self.owner,
+            operation=MapGenerationJob.OPERATION_CREATE,
+            status=MapGenerationJob.STATUS_RUNNING,
+            progress=30,
+        )
+
+        run_map_generation_job(job.id)
+
+        job.refresh_from_db()
+        self.assertEqual(job.status, MapGenerationJob.STATUS_RUNNING)
+        self.assertEqual(job.progress, 30)
+
     @patch("maps.services._openai_client", return_value=SeedOpenAI())
     def test_generation_worker_persists_progress_and_generated_draft(self, _client):
         job = MapGenerationJob.objects.create(
@@ -2330,6 +2345,22 @@ class AnchorLensTests(TestCase):
 
 @override_settings(EMBEDDING_PROVIDER="openai")
 class MapGenerationBackgroundTests(TransactionTestCase):
+    @patch("maps.jobs._generation_executor")
+    @patch("unconscious.db.close_old_connections")
+    def test_worker_cleans_up_even_if_claiming_the_job_fails(self, cleanup, executor):
+        enqueue_map_generation_job(uuid4())
+        cleanup.assert_not_called()
+        task, *args = executor.return_value.submit.call_args.args
+
+        def fail_claim(**kwargs):
+            cleanup.assert_called_once_with()
+            raise DatabaseError("Unable to claim job")
+
+        with patch.object(MapGenerationJob.objects, "filter", side_effect=fail_claim):
+            with self.assertRaisesMessage(DatabaseError, "Unable to claim job"):
+                task(*args)
+        self.assertEqual(cleanup.call_count, 2)
+
     @patch("maps.services._openai_client", return_value=SeedOpenAI())
     def test_ninja_start_endpoint_returns_before_background_job_completes(self, _client):
         owner = User.objects.create_user(username="background-owner", password="test-pass")

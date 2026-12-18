@@ -5,8 +5,9 @@ from uuid import UUID
 import cohere
 import openai
 from django.conf import settings
-from django.db import close_old_connections
 from django.utils import timezone
+
+from unconscious.db import run_db_task
 
 from .entitlements import finalize_map_creation, release_job_reservation
 from .models import MapCreationReservation, MapGenerationJob
@@ -40,11 +41,11 @@ def _generation_executor() -> ThreadPoolExecutor:
 
 
 def enqueue_map_generation_job(job_id: UUID) -> None:
-    _generation_executor().submit(run_map_generation_job, job_id)
+    _generation_executor().submit(run_db_task, run_map_generation_job, job_id)
 
 
 def run_map_generation_job(job_id: UUID) -> None:
-    close_old_connections()
+    """Run inline without closing the caller's transaction."""
     now = timezone.now()
     claimed = MapGenerationJob.objects.filter(
         id=job_id,
@@ -57,7 +58,6 @@ def run_map_generation_job(job_id: UUID) -> None:
         updated_at=now,
     )
     if not claimed:
-        close_old_connections()
         return
 
     try:
@@ -157,8 +157,6 @@ def run_map_generation_job(job_id: UUID) -> None:
             error_code="INTERNAL_ERROR",
         )
         release_job_reservation(job_id)
-    finally:
-        close_old_connections()
 
 
 def _progress_callback(job_id: UUID):

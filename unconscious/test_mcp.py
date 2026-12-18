@@ -6,10 +6,12 @@ from datetime import timedelta
 
 import anyio
 import uvicorn
+from asgiref.sync import async_to_sync
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.asgi import get_asgi_application
-from django.test import TransactionTestCase, override_settings
+from django.db import connection
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 from mcp.client.client import Client as OfficialMCPClient
 from oauth2_provider.models import AbstractApplication, get_access_token_model
@@ -18,6 +20,7 @@ from starlette.testclient import TestClient
 
 from maps.agent_contract import get_tool_manifest
 from .mcp_oauth.asgi import create_application
+from .mcp_oauth.server import token_verifier
 
 
 TOOL_ORDER = [tool['name'] for tool in get_tool_manifest()['tools']]
@@ -61,6 +64,14 @@ def mcp_headers(method, *, name=None, token=None):
     if token is not None:
         headers['Authorization'] = f'Bearer {token}'
     return headers
+
+
+class MCPDatabaseTests(TestCase):
+    def test_token_lookup_preserves_the_callers_transaction(self):
+        principal = async_to_sync(token_verifier.verify_principal)('unknown-token')
+
+        self.assertIsNone(principal)
+        self.assertTrue(connection.is_usable())
 
 
 @override_settings(DEBUG=True)
