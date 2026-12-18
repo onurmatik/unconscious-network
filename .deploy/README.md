@@ -59,6 +59,18 @@ and submitted in a CSRF-protected POST after confirmation. A pending link
 expires after 10 minutes. Expired link and throttle rows are pruned on later
 requests. Existing user accounts are unaffected.
 
+## HTTPS and HSTS
+
+With `DEBUG=False`, Django sends `Strict-Transport-Security: max-age=31536000; includeSubDomains; preload`
+on HTTPS responses. Keep every subdomain on HTTPS, including new and internal
+hosts. Browsers can retain the policy for a year after their last HTTPS visit.
+The header does not submit the domain to the [browser preload list](https://hstspreload.org/).
+
+Set `DJANGO_SECURE_HSTS_PRELOAD=false` to omit the preload directive.
+`DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS=false` omits both directives.
+With `DJANGO_SECURE_HSTS_SECONDS` below 31536000, Django omits preload.
+A value of zero disables the header but does not clear cached policies.
+
 ## Nginx
 
 Install `nginx/unconsciousnetwork-logging.conf` in `/etc/nginx/conf.d/` and
